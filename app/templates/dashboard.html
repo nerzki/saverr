@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<section class="tiles">
+  <div class="tile">
+    <div class="tile-label">Total savings</div>
+    <div class="tile-value {{ 'neg' if total < 0 }}">{{ total|usd }}</div>
+    <div class="tile-sub">Opening balance plus every pay period's savings</div>
+  </div>
+  <div class="tile">
+    <div class="tile-label">{{ month.label if month else 'This month' }}</div>
+    <div class="tile-value {{ 'neg' if month and month.savings < 0 }}">{{ (month.savings if month else 0)|usd }}</div>
+    <div class="tile-sub">Saved over {{ month.periods if month else 0 }} pay period{{ '' if month and month.periods == 1 else 's' }}</div>
+  </div>
+  <div class="tile">
+    <div class="tile-label">{{ year }} so far</div>
+    <div class="tile-value {{ 'neg' if ytd < 0 }}">{{ ytd|usd }}</div>
+    <div class="tile-sub">Saved this year</div>
+  </div>
+  <div class="tile">
+    <div class="tile-label">Debt left</div>
+    <div class="tile-value">{{ debt_left|usd }}</div>
+    <div class="tile-sub">Across {{ debts|length }} open debt{{ '' if debts|length == 1 else 's' }}</div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Monthly savings <span class="muted small">last 24 months · hover a bar for the amount</span></h2>
+  {% if chart %}
+  <svg class="chart" viewBox="0 0 {{ chart.w }} {{ chart.h }}" role="img" aria-label="Monthly savings bar chart">
+    <text x="{{ chart.pad_l - 10 }}" y="20" class="axis" text-anchor="end">{{ chart.top|usd }}</text>
+    <text x="{{ chart.pad_l - 10 }}" y="{{ chart.zero_y + 4 }}" class="axis" text-anchor="end">$0</text>
+    {% if chart.bottom < 0 %}<text x="{{ chart.pad_l - 10 }}" y="{{ chart.h - 30 }}" class="axis" text-anchor="end">{{ chart.bottom|usd }}</text>{% endif %}
+    {% for b in chart.bars %}
+      <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2" class="{{ 'bar-neg' if b.neg else 'bar' }}"><title>{{ b.label }}: {{ b.value|usd }}</title></rect>
+      {% if b.tick %}<text x="{{ b.cx }}" y="{{ chart.base }}" class="axis" text-anchor="middle">{{ b.label }}</text>{% endif %}
+    {% endfor %}
+    <line x1="{{ chart.pad_l }}" x2="{{ chart.w }}" y1="{{ chart.zero_y }}" y2="{{ chart.zero_y }}" class="zero"/>
+  </svg>
+  {% else %}<p class="muted">No pay periods yet.</p>{% endif %}
+</section>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Recent pay periods <a class="small" href="{{ url_for('main.periods') }}">See all</a></h2>
+    <table class="ledger">
+      <thead><tr><th>Pay date</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Savings</th></tr></thead>
+      <tbody>
+      {% for p in recent %}
+        <tr class="link" onclick="location='{{ url_for('main.period_edit', pid=p.id) }}'">
+          <td>{{ p.date|nicedate }}</td><td class="num">{{ p.income|usd }}</td>
+          <td class="num">{{ p.expenses|usd }}</td><td class="num {{ 'neg' if p.savings < 0 else 'pos' }}">{{ p.savings|usd }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Debt payoff <a class="small" href="{{ url_for('main.debts') }}">Manage</a></h2>
+    {% for d in debts %}
+      <div class="debt">
+        <div class="debt-row"><strong>{{ d.name }}</strong><span>{{ d.left|usd }} left</span></div>
+        <div class="progress"><span style="width: {{ '%.1f'|format(d.pct) }}%"></span></div>
+        <div class="muted small">{{ d.paid|usd }} of {{ d.owed|usd }} paid · {{ '%.0f'|format(d.pct) }}%</div>
+      </div>
+    {% else %}<p class="muted">No open debts.</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}

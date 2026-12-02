@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Reports</h1>
+  <div>
+    <a class="btn small" href="{{ url_for('main.export_csv') }}">Download pay periods (CSV)</a>
+    <a class="btn small" href="{{ url_for('main.export_payments_csv') }}">Download payments (CSV)</a>
+  </div>
+</div>
+
+<section class="card">
+  <h2>By year</h2>
+  <table class="ledger">
+    <thead><tr><th>Year</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Savings</th><th class="num">Retained from pay</th></tr></thead>
+    <tbody>
+    {% for y, t in years %}
+      <tr class="link {{ 'selected' if y == sel }}" onclick="location='?year={{ y }}'">
+        <td>{{ y }}</td><td class="num">{{ t.income|usd }}</td><td class="num">{{ t.expenses|usd }}</td>
+        <td class="num {{ 'neg' if t.savings < 0 else 'pos' }}">{{ t.savings|usd }}</td><td class="num muted">{{ t.retained|usd }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<div class="grid2">
+  <section class="card">
+    <h2>Where the money went in {{ sel }}</h2>
+    <table class="ledger">
+      <tbody>
+      {% for r in by_payee %}
+        <tr><td>{{ r.name }}</td>
+          <td class="barcell"><span style="width: {{ '%.1f'|format(r.total / payee_total * 100) }}%"></span></td>
+          <td class="num">{{ r.total|usd }}</td></tr>
+      {% else %}<tr><td class="muted">No payments.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <section class="card">
+    <h2>Months in {{ sel }}</h2>
+    <table class="ledger">
+      <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Savings</th></tr></thead>
+      <tbody>
+      {% for m in months %}
+        <tr><td>{{ m.label }}</td><td class="num">{{ m.income|usd }}</td><td class="num">{{ m.expenses|usd }}</td>
+          <td class="num {{ 'neg' if m.savings < 0 else 'pos' }}">{{ m.savings|usd }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}

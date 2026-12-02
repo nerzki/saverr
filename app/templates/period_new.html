@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}New pay period{% endblock %}
+{% block content %}
+<form method="post" class="card narrow">
+  <h1>New pay period</h1>
+  <label>Pay date <input type="date" name="date" value="{{ suggested }}" required></label>
+  <p class="muted small">Suggested: two weeks after your last pay date.</p>
+  <button class="btn primary">Create and enter amounts</button>
+</form>
+{% endblock %}

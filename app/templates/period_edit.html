@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ period.date|nicedate }}{% endblock %}
+{% block content %}
+<div class="head-row">
+  <div>
+    <div class="crumbs"><a href="{{ url_for('main.periods', year=period.date[:4]) }}">Pay periods</a> /</div>
+    <h1>{{ period.date|nicedate }}</h1>
+  </div>
+  <div class="pager">
+    {% if nav.prev %}<a class="btn small" href="{{ url_for('main.period_edit', pid=nav.prev) }}">← Previous</a>{% endif %}
+    {% if nav.next %}<a class="btn small" href="{{ url_for('main.period_edit', pid=nav.next) }}">Next →</a>{% endif %}
+  </div>
+</div>
+
+<section class="tiles">
+  <div class="tile"><div class="tile-label">Income</div><div class="tile-value">{{ summary.income|usd }}</div><div class="tile-sub">Transferred pay + other income</div></div>
+  <div class="tile"><div class="tile-label">Expenses</div><div class="tile-value">{{ summary.expenses|usd }}</div><div class="tile-sub">All payments this period</div></div>
+  <div class="tile"><div class="tile-label">Savings</div><div class="tile-value {{ 'neg' if summary.savings < 0 else 'pos' }}">{{ summary.savings|usd }}</div><div class="tile-sub">{{ 'Counted in total savings' if summary.counted else 'Before savings start date' }}</div></div>
+</section>
+
+<form method="post" id="period-form">
+  <div class="grid2">
+    <section class="card">
+      <h2>Paychecks</h2>
+      <table class="form-table">
+        <thead><tr><th></th><th>Pay</th><th>Retain %</th><th>Transferred</th></tr></thead>
+        <tbody>
+        {% for person in people %}
+          {% set c = checks.get(person.id) %}
+          <tr class="paycheck" data-default="{{ person.default_retain_pct }}">
+            <th>{{ person.name }}</th>
+            <td><input name="pc{{ person.id }}_gross" class="money gross" inputmode="decimal" value="{{ '%.2f'|format(c.gross) if c }}"></td>
+            <td><input name="pc{{ person.id }}_pct" class="pct" inputmode="decimal" value="{{ '%.2f'|format(c.retained / c.gross * 100) if c and c.gross else person.default_retain_pct }}"></td>
+            <td><input name="pc{{ person.id }}_transferred" class="money transferred" inputmode="decimal" value="{{ '%.2f'|format(c.transferred) if c }}"></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted small">Type the pay and retain %; transferred fills in. You can also overwrite transferred directly.</p>
+
+      <h3>Other income</h3>
+      <table class="form-table" id="other-income">
+        <tbody>
+        {% for o in other %}
+          <tr><td><input name="other_amount" class="money" inputmode="decimal" value="{{ '%.2f'|format(o.amount) }}"></td>
+              <td><input name="other_note" placeholder="What is this?" value="{{ o.note }}"></td></tr>
+        {% endfor %}
+          <tr><td><input name="other_amount" class="money" inputmode="decimal" placeholder="0.00"></td>
+              <td><input name="other_note" placeholder="What is this? e.g. tax refund"></td></tr>
+        </tbody>
+      </table>
+      <button type="button" class="btn small" id="add-other">+ Add line</button>
+
+      <h3>Notes</h3>
+      <textarea name="notes" rows="2">{{ period.notes }}</textarea>
+      <label class="small">Pay date <input type="date" name="date" value="{{ period.date }}"></label>
+    </section>
+
+    <section class="card">
+      <h2>Bills &amp; expenses <span class="muted small" id="exp-total"></span></h2>
+      <p class="muted small">Paid one bill twice? Type <code>120+45.50</code>.</p>
+      <table class="form-table payees">
+        <tbody>
+        {% for y in payees %}
+          <tr class="{{ 'inactive' if not y.active }}">
+            <th>{{ y.name }}</th>
+            <td><input name="pay_{{ y.id }}" class="money payment" inputmode="decimal" value="{{ pay_amounts[y.id]|amounts if pay_amounts[y.id] }}"></td>
+            <td><input name="note_{{ y.id }}" class="note" placeholder="note" value="{{ pay_notes.get(y.id, '') }}"></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted small">Missing a payee? Add or show it on the <a href="{{ url_for('main.payees') }}">Payees</a> page.</p>
+    </section>
+  </div>
+  <div class="save-bar">
+    <button class="btn primary">Save pay period</button>
+  </div>
+</form>
+<form method="post" action="{{ url_for('main.period_delete', pid=period.id) }}" class="danger-zone"
+      onsubmit="return confirm('Delete this whole pay period and everything entered in it?')">
+  <button class="btn danger small">Delete this pay period</button>
+</form>
+{% endblock %}

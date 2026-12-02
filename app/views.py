@@ -1,0 +1,404 @@
+import csv
+import io
+import hmac
+from collections import defaultdict
+from datetime import date
+from functools import wraps
+
+from flask import (Blueprint, Response, current_app, flash, redirect, render_template,
+                   request, session, url_for)
+
+from .db import (debt_rows, get_db, get_setting, money, month_key, month_label,
+                 monthly_rows, next_period_date, parse_amounts, period_rows, set_setting,
+                 total_savings)
+
+bp = Blueprint("main", __name__)
+
+
+def register_filters(app):
+    @app.template_filter("usd")
+    def usd(v):
+        v = float(v or 0)
+        return ("-$" if v < 0 else "$") + f"{abs(v):,.2f}"
+
+    @app.template_filter("nicedate")
+    def nicedate(iso):
+        d = date.fromisoformat(iso)
+        return d.strftime("%b %-d, %Y")
+
+    @app.template_filter("amounts")
+    def amounts(values):
+        return "+".join(f"{v:g}" if v != int(v) else f"{v:.0f}" for v in values)
+
+
+# ---------------------------------------------------------------- auth
+@bp.before_app_request
+def require_login():
+    if not current_app.config["APP_PASSWORD"]:
+        return None
+    if request.endpoint in ("main.login", "static") or session.get("ok"):
+        return None
+    return redirect(url_for("main.login", next=request.path))
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        if hmac.compare_digest(request.form.get("password", ""), current_app.config["APP_PASSWORD"]):
+            session["ok"] = True
+            session.permanent = True
+            nxt = request.args.get("next", "/")
+            return redirect(nxt if nxt.startswith("/") else "/")
+        flash("Wrong password.", "error")
+    return render_template("login.html")
+
+
+@bp.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("main.login"))
+
+
+# ---------------------------------------------------------------- dashboard
+def bar_chart(months, width=1100, height=260):
+    """Pre-compute bar geometry so the template only draws rectangles."""
+    if not months:
+        return None
+    vals = [m["savings"] for m in months]
+    top, bottom = max(max(vals), 0), min(min(vals), 0)
+    span = (top - bottom) or 1
+    pad_l, pad_b, pad_t = 84, 28, 12
+    plot_h = height - pad_b - pad_t
+    zero_y = pad_t + top / span * plot_h
+    slot = (width - pad_l) / len(months)
+    bars = []
+    for i, m in enumerate(months):
+        h = abs(m["savings"]) / span * plot_h
+        y = zero_y - h if m["savings"] >= 0 else zero_y
+        bars.append({"x": pad_l + i * slot + slot * 0.15, "y": y, "w": slot * 0.7, "h": max(h, 1),
+                     "neg": m["savings"] < 0, "label": m["label"], "value": m["savings"],
+                     "tick": i % max(1, len(months) // 8) == 0, "cx": pad_l + i * slot + slot / 2})
+    return {"w": width, "h": height, "zero_y": zero_y, "pad_l": pad_l, "bars": bars,
+            "top": top, "bottom": bottom, "base": height - 6}
+
+
+@bp.route("/")
+def dashboard():
+    conn = get_db()
+    periods = period_rows(conn)
+    months = monthly_rows(periods)
+    debts = [d for d in debt_rows(conn) if not d["closed"]]
+    this_year = str(date.today().year)
+    year_months = [m for m in months if m["key"].startswith(this_year)]
+    return render_template(
+        "dashboard.html",
+        total=total_savings(conn, periods),
+        last=periods[-1] if periods else None,
+        recent=list(reversed(periods[-6:])),
+        month=months[-1] if months else None,
+        ytd=money(sum(m["savings"] for m in year_months)), year=this_year,
+        debt_left=money(sum(d["left"] for d in debts)), debts=debts,
+        chart=bar_chart(months[-24:]))
+
+
+# ---------------------------------------------------------------- periods (ledger)
+@bp.route("/periods")
+def periods():
+    conn = get_db()
+    rows = period_rows(conn)
+    years = sorted({r["date"][:4] for r in rows}, reverse=True)
+    year = request.args.get("year", years[0] if years else "")
+    shown = [r for r in rows if r["date"].startswith(year)] if year != "all" else rows
+    months = {m["key"]: m for m in monthly_rows(rows)}
+    groups = defaultdict(list)
+    for r in shown:
+        groups[month_key(r["date"])].insert(0, r)  # newest first
+    ordered = [(k, month_label(k), groups[k], months.get(k)) for k in sorted(groups, reverse=True)]
+    return render_template("periods.html", groups=ordered, years=years, year=year,
+                           total=total_savings(conn, rows),
+                           start=get_setting(conn, "savings_start_date"))
+
+
+@bp.route("/periods/new", methods=["GET", "POST"])
+def period_new():
+    conn = get_db()
+    if request.method == "POST":
+        d = request.form.get("date", "")
+        try:
+            date.fromisoformat(d)
+        except ValueError:
+            flash("Enter a valid date.", "error")
+            return redirect(url_for("main.period_new"))
+        if conn.execute("SELECT 1 FROM periods WHERE date = ?", (d,)).fetchone():
+            flash("That pay date already exists.", "error")
+            return redirect(url_for("main.period_new"))
+        pid = conn.execute("INSERT INTO periods(date) VALUES (?)", (d,)).lastrowid
+        conn.commit()
+        return redirect(url_for("main.period_edit", pid=pid))
+    return render_template("period_new.html", suggested=next_period_date(conn))
+
+
+def _period_or_404(conn, pid):
+    p = conn.execute("SELECT * FROM periods WHERE id = ?", (pid,)).fetchone()
+    if p is None:
+        from flask import abort
+        abort(404)
+    return p
+
+
+@bp.route("/periods/<int:pid>", methods=["GET", "POST"])
+def period_edit(pid):
+    conn = get_db()
+    period = _period_or_404(conn, pid)
+    people = conn.execute("SELECT * FROM people ORDER BY id").fetchall()
+
+    if request.method == "POST":
+        errors = []
+        f = request.form
+        try:
+            new_date = f.get("date", period["date"])
+            date.fromisoformat(new_date)
+        except ValueError:
+            errors.append("Pay date is not a valid date.")
+        # Paychecks: gross + retain %, or an explicit transferred amount.
+        checks = []
+        for person in people:
+            pre = f"pc{person['id']}_"
+            gross_s = f.get(pre + "gross", "").strip()
+            if not gross_s:
+                continue
+            try:
+                gross = parse_amounts(gross_s)[0]
+                tr_s = f.get(pre + "transferred", "").strip()
+                if tr_s:
+                    transferred = parse_amounts(tr_s)[0]
+                else:
+                    pct = float(f.get(pre + "pct") or person["default_retain_pct"])
+                    transferred = money(gross - gross * pct / 100)
+                checks.append((person["id"], gross, transferred, money(gross - transferred)))
+            except (ValueError, IndexError):
+                errors.append(f"{person['name']}'s paycheck amount isn't a number.")
+        # Payments: one box per payee; "a+b" becomes two lines.
+        pays = []
+        for key, val in f.items():
+            if key.startswith("pay_") and val.strip():
+                payee_id = int(key[4:])
+                try:
+                    for a in parse_amounts(val):
+                        pays.append((payee_id, a, f.get(f"note_{payee_id}", "").strip()))
+                except ValueError:
+                    name = conn.execute("SELECT name FROM payees WHERE id = ?", (payee_id,)).fetchone()
+                    errors.append(f"Amount for {name['name'] if name else 'a payee'} isn't a number: {val}")
+        other = []
+        for amt, note in zip(f.getlist("other_amount"), f.getlist("other_note")):
+            if amt.strip():
+                try:
+                    other += [(a, note.strip()) for a in parse_amounts(amt)]
+                except ValueError:
+                    errors.append(f"Other income amount isn't a number: {amt}")
+        if not errors and new_date != period["date"] and conn.execute(
+                "SELECT 1 FROM periods WHERE date = ? AND id != ?", (new_date, pid)).fetchone():
+            errors.append("Another pay period already has that date.")
+        if errors:
+            for e in errors:
+                flash(e, "error")
+            return redirect(url_for("main.period_edit", pid=pid))
+        conn.execute("UPDATE periods SET date = ?, notes = ? WHERE id = ?",
+                     (new_date, f.get("notes", "").strip(), pid))
+        for t in ("paychecks", "payments", "other_income"):
+            conn.execute(f"DELETE FROM {t} WHERE period_id = ?", (pid,))
+        conn.executemany("INSERT INTO paychecks(period_id, person_id, gross, transferred, retained) "
+                         "VALUES (?, ?, ?, ?, ?)", [(pid, *c) for c in checks])
+        conn.executemany("INSERT INTO payments(period_id, payee_id, amount, note) VALUES (?, ?, ?, ?)",
+                         [(pid, *p) for p in pays])
+        conn.executemany("INSERT INTO other_income(period_id, amount, note) VALUES (?, ?, ?)",
+                         [(pid, *o) for o in other])
+        conn.commit()
+        flash("Saved.", "ok")
+        return redirect(url_for("main.period_edit", pid=pid))
+
+    checks = {r["person_id"]: r for r in
+              conn.execute("SELECT * FROM paychecks WHERE period_id = ?", (pid,))}
+    pay_amounts, pay_notes = defaultdict(list), {}
+    for r in conn.execute("SELECT * FROM payments WHERE period_id = ? ORDER BY id", (pid,)):
+        pay_amounts[r["payee_id"]].append(r["amount"])
+        if r["note"]:
+            pay_notes[r["payee_id"]] = r["note"]
+    payees = conn.execute("SELECT * FROM payees WHERE active = 1 OR id IN "
+                          "(SELECT payee_id FROM payments WHERE period_id = ?) "
+                          "ORDER BY sort, name", (pid,)).fetchall()
+    other = conn.execute("SELECT * FROM other_income WHERE period_id = ? ORDER BY id", (pid,)).fetchall()
+    summary = next(r for r in period_rows(conn) if r["id"] == pid)
+    neighbors = conn.execute(
+        "SELECT (SELECT id FROM periods WHERE date < ? ORDER BY date DESC LIMIT 1) AS prev, "
+        "(SELECT id FROM periods WHERE date > ? ORDER BY date LIMIT 1) AS next",
+        (period["date"], period["date"])).fetchone()
+    return render_template("period_edit.html", period=period, people=people, checks=checks,
+                           payees=payees, pay_amounts=pay_amounts, pay_notes=pay_notes,
+                           other=other, summary=summary, nav=neighbors)
+
+
+@bp.route("/periods/<int:pid>/delete", methods=["POST"])
+def period_delete(pid):
+    conn = get_db()
+    p = _period_or_404(conn, pid)
+    conn.execute("DELETE FROM periods WHERE id = ?", (pid,))
+    conn.commit()
+    flash(f"Deleted pay period {p['date']}.", "ok")
+    return redirect(url_for("main.periods"))
+
+
+# ---------------------------------------------------------------- payees
+@bp.route("/payees", methods=["GET", "POST"])
+def payees():
+    conn = get_db()
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "add":
+            name = request.form.get("name", "").strip()
+            if name:
+                try:
+                    conn.execute("INSERT INTO payees(name, sort) VALUES (?, "
+                                 "(SELECT COALESCE(MAX(sort), 0) + 1 FROM payees))", (name,))
+                    flash(f"Added {name}.", "ok")
+                except Exception:
+                    flash("A payee with that name already exists.", "error")
+        elif action == "toggle":
+            conn.execute("UPDATE payees SET active = 1 - active WHERE id = ?",
+                         (int(request.form["id"]),))
+        elif action == "rename":
+            try:
+                conn.execute("UPDATE payees SET name = ? WHERE id = ?",
+                             (request.form["name"].strip(), int(request.form["id"])))
+            except Exception:
+                flash("A payee with that name already exists.", "error")
+        conn.commit()
+        return redirect(url_for("main.payees"))
+    rows = conn.execute("""
+        SELECT y.*, COUNT(m.id) AS n, COALESCE(SUM(m.amount), 0) AS total,
+               MAX(p.date) AS last_date
+        FROM payees y LEFT JOIN payments m ON m.payee_id = y.id
+        LEFT JOIN periods p ON p.id = m.period_id
+        GROUP BY y.id ORDER BY y.active DESC, y.sort, y.name""").fetchall()
+    return render_template("payees.html", payees=rows)
+
+
+# ---------------------------------------------------------------- debts
+@bp.route("/debts", methods=["GET", "POST"])
+def debts():
+    conn = get_db()
+    if request.method == "POST":
+        a = request.form.get("action")
+        try:
+            if a == "add":
+                did = conn.execute("INSERT INTO debts(name, payee_id, start_date) VALUES (?, ?, ?)",
+                                   (request.form["name"].strip(), int(request.form["payee_id"]),
+                                    request.form["start_date"])).lastrowid
+                for amt in parse_amounts(request.form.get("amount", "")):
+                    conn.execute("INSERT INTO debt_charges(debt_id, amount, note) VALUES (?, ?, ?)",
+                                 (did, amt, "Starting balance"))
+            elif a == "charge":
+                for amt in parse_amounts(request.form.get("amount", "")):
+                    conn.execute("INSERT INTO debt_charges(debt_id, amount, note) VALUES (?, ?, ?)",
+                                 (int(request.form["id"]), amt, request.form.get("note", "").strip()))
+            elif a == "toggle":
+                conn.execute("UPDATE debts SET closed = 1 - closed WHERE id = ?", (int(request.form["id"]),))
+            elif a == "delete":
+                conn.execute("DELETE FROM debts WHERE id = ?", (int(request.form["id"]),))
+            conn.commit()
+        except (ValueError, KeyError):
+            flash("Check the amount and date and try again.", "error")
+        return redirect(url_for("main.debts"))
+    rows = debt_rows(conn)
+    open_rows = [d for d in rows if not d["closed"]]
+    return render_template("debts.html", debts=rows,
+                           total_left=money(sum(d["left"] for d in open_rows)),
+                           payees=conn.execute("SELECT * FROM payees ORDER BY name").fetchall(),
+                           today=date.today().isoformat())
+
+
+# ---------------------------------------------------------------- reports
+@bp.route("/reports")
+def reports():
+    conn = get_db()
+    periods = period_rows(conn)
+    months = monthly_rows(periods)
+    years = defaultdict(lambda: {"income": 0.0, "expenses": 0.0, "savings": 0.0, "retained": 0.0})
+    for p in periods:
+        if p["counted"]:
+            y = years[p["date"][:4]]
+            for k in ("income", "expenses", "savings", "retained"):
+                y[k] += p[k]
+    year_list = sorted(years, reverse=True)
+    sel = request.args.get("year", year_list[0] if year_list else "")
+    by_payee = conn.execute("""
+        SELECT y.name, SUM(m.amount) AS total, COUNT(*) AS n
+        FROM payments m JOIN payees y ON y.id = m.payee_id JOIN periods p ON p.id = m.period_id
+        WHERE substr(p.date, 1, 4) = ? GROUP BY y.id ORDER BY total DESC""", (sel,)).fetchall()
+    payee_total = max((r["total"] for r in by_payee), default=0) or 1
+    return render_template("reports.html", years=[(y, {k: money(v) for k, v in years[y].items()})
+                                                  for y in year_list],
+                           sel=sel, by_payee=by_payee, payee_total=payee_total,
+                           months=[m for m in months if m["key"].startswith(sel)])
+
+
+@bp.route("/export.csv")
+def export_csv():
+    conn = get_db()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["date", "gross_pay", "retained", "transferred", "other_income", "income",
+                "expenses", "savings", "counted_in_savings"])
+    for p in period_rows(conn):
+        w.writerow([p["date"], p["gross"], p["retained"], p["transferred"], p["other"],
+                    p["income"], p["expenses"], p["savings"], "yes" if p["counted"] else "no"])
+    return Response(buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=pay-periods.csv"})
+
+
+@bp.route("/export-payments.csv")
+def export_payments_csv():
+    conn = get_db()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["date", "payee", "amount", "note"])
+    for r in conn.execute("""SELECT p.date, y.name, m.amount, m.note FROM payments m
+                             JOIN periods p ON p.id = m.period_id JOIN payees y ON y.id = m.payee_id
+                             ORDER BY p.date, y.sort"""):
+        w.writerow(list(r))
+    return Response(buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=payments.csv"})
+
+
+# ---------------------------------------------------------------- settings
+@bp.route("/settings", methods=["GET", "POST"])
+def settings():
+    conn = get_db()
+    if request.method == "POST":
+        try:
+            set_setting(conn, "opening_savings", money(parse_amounts(request.form["opening_savings"])[0]))
+            date.fromisoformat(request.form["savings_start_date"])
+            set_setting(conn, "savings_start_date", request.form["savings_start_date"])
+            set_setting(conn, "pay_frequency_days", int(request.form["pay_frequency_days"]))
+            for person in conn.execute("SELECT id FROM people").fetchall():
+                pct = request.form.get(f"pct_{person['id']}")
+                name = request.form.get(f"name_{person['id']}", "").strip()
+                if pct:
+                    conn.execute("UPDATE people SET default_retain_pct = ? WHERE id = ?",
+                                 (float(pct), person["id"]))
+                if name:
+                    conn.execute("UPDATE people SET name = ? WHERE id = ?", (name, person["id"]))
+            new = request.form.get("new_person", "").strip()
+            if new:
+                conn.execute("INSERT INTO people(name) VALUES (?)", (new,))
+            conn.commit()
+            flash("Settings saved.", "ok")
+        except (ValueError, IndexError, KeyError):
+            flash("Check the numbers and dates and try again.", "error")
+        return redirect(url_for("main.settings"))
+    return render_template("settings.html",
+                           opening=get_setting(conn, "opening_savings"),
+                           start=get_setting(conn, "savings_start_date"),
+                           freq=get_setting(conn, "pay_frequency_days"),
+                           people=conn.execute("SELECT * FROM people ORDER BY id").fetchall(),
+                           has_password=bool(current_app.config["APP_PASSWORD"]))

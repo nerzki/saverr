@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Pay periods{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Pay periods</h1>
+  <div class="tile inline"><span class="tile-label">Total savings</span> <strong class="{{ 'neg' if total < 0 }}">{{ total|usd }}</strong></div>
+</div>
+<div class="tabs">
+  {% for y in years %}<a href="?year={{ y }}" class="{{ 'on' if y == year }}">{{ y }}</a>{% endfor %}
+  <a href="?year=all" class="{{ 'on' if year == 'all' }}">All</a>
+</div>
+<table class="ledger">
+  <thead><tr><th>Pay date</th><th class="num">Gross pay</th><th class="num">Retained</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Savings</th></tr></thead>
+  {% for key, label, rows, m in groups %}
+  <tbody>
+    {% for p in rows %}
+    <tr class="link {{ 'not-counted' if not p.counted }}" onclick="location='{{ url_for('main.period_edit', pid=p.id) }}'">
+      <td>{{ p.date|nicedate }}{% if p.other %} <span class="tag" title="Includes other income">+{{ p.other|usd }}</span>{% endif %}{% if p.notes %} <span class="tag" title="{{ p.notes }}">note</span>{% endif %}</td>
+      <td class="num">{{ p.gross|usd }}</td>
+      <td class="num muted">{{ p.retained|usd }}</td>
+      <td class="num">{{ p.income|usd }}</td>
+      <td class="num">{{ p.expenses|usd }}</td>
+      <td class="num {{ 'neg' if p.savings < 0 else 'pos' }}">{{ p.savings|usd }}</td>
+    </tr>
+    {% endfor %}
+    {% if m %}
+    <tr class="subtotal"><td>{{ label }} total</td><td></td><td></td><td class="num">{{ m.income|usd }}</td><td class="num">{{ m.expenses|usd }}</td><td class="num {{ 'neg' if m.savings < 0 else 'pos' }}">{{ m.savings|usd }}</td></tr>
+    {% endif %}
+  </tbody>
+  {% else %}
+  <tbody><tr><td colspan="6" class="muted">No pay periods.</td></tr></tbody>
+  {% endfor %}
+</table>
+<p class="muted small">Pay periods before {{ start|nicedate }} (greyed out) have paychecks but no expense tracking, so they aren't counted in savings. You can change that date in Settings.</p>
+{% endblock %}

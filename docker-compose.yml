@@ -1,0 +1,16 @@
+# Saverr — install with:  docker compose up -d
+# Then open http://<server-ip>:8000
+services:
+  saverr:
+    image: ghcr.io/nerzki/saverr:latest
+    container_name: saverr
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - TZ=America/Chicago
+      - APP_PASSWORD=change-me            # the login password
+      - SECRET_KEY=change-me-to-random-text # any long random text
+    volumes:
+      - ./data:/data        # the database; back up this folder
+      - ./seed:/seed:ro     # optional: put seed_data.json here to import history on first start

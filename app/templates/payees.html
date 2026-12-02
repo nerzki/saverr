@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Payees{% endblock %}
+{% block content %}
+<h1>Payees</h1>
+<form method="post" class="inline-form card">
+  <input type="hidden" name="action" value="add">
+  <input name="name" placeholder="New payee, e.g. Netflix" required>
+  <button class="btn primary">Add payee</button>
+</form>
+<p class="muted small">Hidden payees don't show on the pay-period form, but their history stays. Payees with no payments in the last year started out hidden.</p>
+<table class="ledger">
+  <thead><tr><th>Name</th><th class="num">Payments</th><th class="num">Total paid</th><th>Last paid</th><th></th></tr></thead>
+  <tbody>
+  {% for y in payees %}
+    <tr class="{{ 'not-counted' if not y.active }}">
+      <td>
+        <form method="post" class="rename">
+          <input type="hidden" name="action" value="rename"><input type="hidden" name="id" value="{{ y.id }}">
+          <input name="name" value="{{ y.name }}" onchange="this.form.submit()">
+        </form>
+      </td>
+      <td class="num">{{ y.n }}</td>
+      <td class="num">{{ y.total|usd }}</td>
+      <td>{{ y.last_date|nicedate if y.last_date else '—' }}</td>
+      <td>
+        <form method="post"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ y.id }}">
+          <button class="btn small">{{ 'Hide' if y.active else 'Show' }}</button></form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

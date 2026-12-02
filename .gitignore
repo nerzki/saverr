@@ -1,0 +1,6 @@
+.env
+data/
+seed/*.json
+__pycache__/
+*.pyc
+.pytest_cache/

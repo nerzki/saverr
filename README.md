@@ -1,0 +1,101 @@
+# Saverr
+
+A small QuickBooks-style app for tracking paychecks, bills, savings and debt payoff.
+It replaces the "Monthly Savings & Expenses Liquidation" Google Sheet. All the sheet's
+history (Sep 2017 – Nov 2026) is imported the first time the app starts.
+
+- **Dashboard**: total savings, this month, this year, debt left, and a monthly savings chart
+- **Pay periods**: one screen per payday to enter both paychecks, other income and every bill
+- **Debts**: balance, amount paid and amount left for each debt, with progress bars
+- **Payees**: add, rename or hide bills
+- **Reports**: totals by year and month, spending by payee, and CSV downloads
+
+Totals are calculated from what you enter, so there are no formulas to copy or break.
+
+## Install with Docker Compose
+
+Like Radarr or Sonarr: make a folder on your server, add one file, start it.
+
+```bash
+mkdir saverr && cd saverr
+curl -O https://raw.githubusercontent.com/nerzki/saverr/main/docker-compose.yml
+# open docker-compose.yml and change APP_PASSWORD and SECRET_KEY
+docker compose up -d
+```
+
+Open **http://<server-ip>:8000** and log in with your `APP_PASSWORD`.
+
+**Bring in your spreadsheet history (first start only):** before the first `docker compose up`,
+make a `seed` folder next to `docker-compose.yml` and put `seed_data.json` in it. On the first start
+Saverr imports it; after that your data lives in `data/budget.db`, and the
+seed file can be deleted. Skip this to start with an empty app.
+
+**Update:** `docker compose pull && docker compose up -d` (your data in `data/` is kept).
+
+**Private repo?** GitHub images for private repos are private too. Either make the package
+public on GitHub (Your profile → Packages → saverr → Package settings → Change visibility; the
+image contains only code, never your data), or log the server in once with
+`docker login ghcr.io -u <github-username>` and a personal access token that has `read:packages`.
+
+Images are built for both regular PCs (amd64) and Raspberry Pi / ARM (arm64).
+
+### Reaching it away from home
+
+Use [Tailscale](https://tailscale.com) or your VPN rather than opening port 8000 on your router.
+The login is a single shared password, which is fine on a home network but not meant to be
+exposed to the internet.
+
+### Building it yourself instead
+
+```bash
+git clone https://github.com/nerzki/saverr.git && cd saverr
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
+
+## Back up
+
+Everything is in one file: `data/budget.db`. Copy it somewhere safe (or stop the app and
+copy the whole `data` folder). To restore, put the file back and start the app.
+
+Reports → *Download pay periods (CSV)* and *Download payments (CSV)* also give you
+spreadsheet copies you can open in Excel or Google Sheets.
+
+## Entering a payday
+
+1. Click **+ New pay period** (the date is filled in two weeks after the last one).
+2. Type each person's pay. Transferred fills in from the retain % (default 10%, change it in Settings).
+3. Type what you paid each bill. Paid a bill twice? Type `120+45.50`.
+4. Put anything extra (bonus, tax refund, transfer in) under **Other income** with a note.
+5. **Save pay period**.
+
+## How the numbers work (same as the sheet)
+
+- Income = transferred pay + other income (retained pay is not counted)
+- Savings = income − expenses
+- Total savings = opening balance ($16,104.31) + savings from every pay period on or after Jun 22, 2018
+- Debt left = charges − payments to that debt's payee since its start date
+
+Opening balance and the start date can be changed in Settings.
+Pay periods from Sep 2017 – Jun 2018 have paychecks but no bills, so they're kept but not counted, as in the sheet.
+
+The imported history matches the sheet to the cent: total savings $8,969.64, debt left $7,777.95.
+`pytest` checks this (see Development).
+
+## How the image gets published
+
+`.github/workflows/docker.yml` runs the tests on every push, then builds the image and
+publishes it to `ghcr.io/nerzki/saverr` (`latest` from the main branch, plus a version tag
+when you push a tag like `v1.0.0`). `.gitignore` keeps `data/`, `.env` and `seed/*.json`
+out of git, so your financial history is never uploaded.
+
+## Development (without Docker)
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest -q
+flask --app wsgi run --debug       # http://127.0.0.1:5000, no password unless APP_PASSWORD is set
+```
+
+Code layout: `app/db.py` (database and all calculations), `app/views.py` (pages),
+`app/templates/` (HTML), `app/static/` (CSS and a little JavaScript).

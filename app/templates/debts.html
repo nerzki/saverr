@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Debts{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Debts</h1>
+  <div class="tile inline"><span class="tile-label">Total left</span> <strong>{{ total_left|usd }}</strong></div>
+</div>
+<p class="muted small">A debt counts every payment to its payee on or after its start date. Pay it from the pay-period form like any other bill.</p>
+
+{% for d in debts %}
+<section class="card debt-card {{ 'closed' if d.closed }}">
+  <div class="debt-row">
+    <h2>{{ d.name }} {% if d.closed %}<span class="tag">closed</span>{% endif %}</h2>
+    <div class="num big {{ 'pos' if d.left <= 0 }}">{{ d.left|usd }} left</div>
+  </div>
+  <div class="progress"><span style="width: {{ '%.1f'|format(d.pct) }}%"></span></div>
+  <div class="muted small">Paid {{ d.paid|usd }} of {{ d.owed|usd }} through payee “{{ d.payee }}” since {{ d.start_date|nicedate }}</div>
+  <details>
+    <summary>Charges ({{ d.charges|length }}) and actions</summary>
+    <ul class="charges">
+      {% for c in d.charges %}<li>{{ c.amount|usd }}{% if c.note %} — {{ c.note }}{% endif %}</li>{% endfor %}
+    </ul>
+    <form method="post" class="inline-form">
+      <input type="hidden" name="action" value="charge"><input type="hidden" name="id" value="{{ d.id }}">
+      <input name="amount" class="money" placeholder="New charge" inputmode="decimal" required>
+      <input name="note" placeholder="note">
+      <button class="btn small">Add charge</button>
+    </form>
+    <div class="row-actions">
+      <form method="post"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ d.id }}">
+        <button class="btn small">{{ 'Reopen' if d.closed else 'Mark closed' }}</button></form>
+      <form method="post" onsubmit="return confirm('Delete this debt? Payments stay in your pay periods.')">
+        <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ d.id }}">
+        <button class="btn danger small">Delete</button></form>
+    </div>
+  </details>
+</section>
+{% endfor %}
+
+<form method="post" class="card">
+  <h2>Add a debt</h2>
+  <input type="hidden" name="action" value="add">
+  <div class="fields">
+    <label>Name <input name="name" required placeholder="e.g. New sofa"></label>
+    <label>Paid through payee
+      <select name="payee_id" required>{% for y in payees %}<option value="{{ y.id }}">{{ y.name }}</option>{% endfor %}</select>
+    </label>
+    <label>Amount owed <input name="amount" class="money" inputmode="decimal" required placeholder="1500 or 1000+500"></label>
+    <label>Count payments from <input type="date" name="start_date" value="{{ today }}" required></label>
+  </div>
+  <button class="btn primary">Add debt</button>
+</form>
+{% endblock %}

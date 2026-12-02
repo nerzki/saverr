@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<form method="post" class="card narrow">
+  <h2>Savings</h2>
+  <label>Opening savings balance <input name="opening_savings" class="money" value="{{ opening }}" inputmode="decimal"></label>
+  <p class="muted small">Money you had saved before you started tracking. Total savings starts from this.</p>
+  <label>Count savings from <input type="date" name="savings_start_date" value="{{ start }}"></label>
+  <p class="muted small">Pay periods before this date are kept but not added to total savings.</p>
+  <label>Days between pay dates <input name="pay_frequency_days" type="number" min="1" value="{{ freq }}"></label>
+
+  <h2>People</h2>
+  <table class="form-table">
+    <thead><tr><th>Name</th><th>Default retain %</th></tr></thead>
+    <tbody>
+    {% for p in people %}
+      <tr><td><input name="name_{{ p.id }}" value="{{ p.name }}"></td>
+          <td><input name="pct_{{ p.id }}" value="{{ p.default_retain_pct }}" inputmode="decimal"></td></tr>
+    {% endfor %}
+      <tr><td><input name="new_person" placeholder="Add a person"></td><td></td></tr>
+    </tbody>
+  </table>
+  <button class="btn primary">Save settings</button>
+  <p class="muted small">Login password: {{ 'set' if has_password else 'not set — anyone who can open this page can use the app' }}. Change it with <code>APP_PASSWORD</code> in your <code>.env</code> file.</p>
+</form>
+{% endblock %}

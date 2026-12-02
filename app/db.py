@@ -1,0 +1,238 @@
+"""SQLite storage and all money calculations.
+
+Every total in the app is computed here from the raw entries, so there are no
+copied formulas that can drift out of line the way spreadsheet cells can.
+"""
+import json
+import sqlite3
+from collections import OrderedDict
+from datetime import date, datetime, timedelta
+
+from flask import current_app, g
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS people (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    default_retain_pct REAL NOT NULL DEFAULT 10);
+CREATE TABLE IF NOT EXISTS payees (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+    active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS periods (
+    id INTEGER PRIMARY KEY, date TEXT NOT NULL UNIQUE, notes TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS paychecks (
+    id INTEGER PRIMARY KEY,
+    period_id INTEGER NOT NULL REFERENCES periods(id) ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES people(id),
+    gross REAL NOT NULL, transferred REAL NOT NULL, retained REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS other_income (
+    id INTEGER PRIMARY KEY,
+    period_id INTEGER NOT NULL REFERENCES periods(id) ON DELETE CASCADE,
+    amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS payments (
+    id INTEGER PRIMARY KEY,
+    period_id INTEGER NOT NULL REFERENCES periods(id) ON DELETE CASCADE,
+    payee_id INTEGER NOT NULL REFERENCES payees(id),
+    amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS debts (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+    payee_id INTEGER NOT NULL REFERENCES payees(id),
+    start_date TEXT NOT NULL, closed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS debt_charges (
+    id INTEGER PRIMARY KEY,
+    debt_id INTEGER NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+    amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_pay_period ON payments(period_id);
+CREATE INDEX IF NOT EXISTS ix_pay_payee ON payments(payee_id);
+CREATE INDEX IF NOT EXISTS ix_chk_period ON paychecks(period_id);
+"""
+
+DEFAULT_SETTINGS = {"opening_savings": "0", "savings_start_date": "1900-01-01",
+                    "pay_frequency_days": "14"}
+
+
+def connect(path):
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def get_db():
+    if "db" not in g:
+        g.db = connect(current_app.config["DATABASE"])
+    return g.db
+
+
+def close_db(_exc=None):
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+
+def init_db(conn):
+    conn.executescript(SCHEMA)
+    for k, v in DEFAULT_SETTINGS.items():
+        conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
+    conn.commit()
+
+
+def is_empty(conn):
+    return conn.execute("SELECT COUNT(*) FROM periods").fetchone()[0] == 0
+
+
+# ---------------------------------------------------------------- settings
+def get_setting(conn, key):
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else DEFAULT_SETTINGS.get(key)
+
+
+def set_setting(conn, key, value):
+    conn.execute("INSERT INTO settings(key, value) VALUES (?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, str(value)))
+
+
+# ---------------------------------------------------------------- helpers
+def money(x):
+    return round(float(x or 0) + 0.0, 2)
+
+
+def parse_amounts(text):
+    """'962.44+636.22' -> [962.44, 636.22]; '$1,200' -> [1200.0]; '' -> []."""
+    text = (text or "").replace("$", "").replace(",", "").replace(" ", "")
+    if not text:
+        return []
+    out = []
+    for part in text.split("+"):
+        if part == "":
+            continue
+        out.append(round(float(part), 2))  # raises ValueError on bad input
+    return out
+
+
+def month_key(iso):
+    return iso[:7]
+
+
+def month_label(key):
+    return datetime.strptime(key, "%Y-%m").strftime("%b %Y")
+
+
+# ---------------------------------------------------------------- periods
+def period_rows(conn):
+    """All pay periods with income / expenses / savings, oldest first."""
+    rows = conn.execute("""
+        SELECT p.id, p.date, p.notes,
+          COALESCE((SELECT SUM(transferred) FROM paychecks WHERE period_id = p.id), 0) AS transferred,
+          COALESCE((SELECT SUM(gross) FROM paychecks WHERE period_id = p.id), 0) AS gross,
+          COALESCE((SELECT SUM(retained) FROM paychecks WHERE period_id = p.id), 0) AS retained,
+          COALESCE((SELECT SUM(amount) FROM other_income WHERE period_id = p.id), 0) AS other,
+          COALESCE((SELECT SUM(amount) FROM payments WHERE period_id = p.id), 0) AS expenses
+        FROM periods p ORDER BY p.date""").fetchall()
+    start = get_setting(conn, "savings_start_date")
+    out = []
+    for r in rows:
+        # Keep full precision (the sheet stores fractions of a cent); round for display only.
+        income = r["transferred"] + r["other"]
+        expenses = r["expenses"]
+        out.append({
+            "id": r["id"], "date": r["date"], "notes": r["notes"],
+            "gross": r["gross"], "retained": r["retained"],
+            "transferred": r["transferred"], "other": r["other"],
+            "income": income, "expenses": expenses, "savings": income - expenses,
+            "counted": r["date"] >= start,
+        })
+    return out
+
+
+def monthly_rows(periods):
+    months = OrderedDict()
+    for p in periods:
+        if not p["counted"]:
+            continue
+        m = months.setdefault(month_key(p["date"]), {
+            "key": month_key(p["date"]), "label": month_label(month_key(p["date"])),
+            "income": 0.0, "expenses": 0.0, "savings": 0.0, "periods": 0})
+        m["income"] += p["income"]
+        m["expenses"] += p["expenses"]
+        m["savings"] += p["savings"]
+        m["periods"] += 1
+    for m in months.values():
+        for k in ("income", "expenses", "savings"):
+            m[k] = money(m[k])
+    return list(months.values())
+
+
+def total_savings(conn, periods=None):
+    periods = periods if periods is not None else period_rows(conn)
+    opening = float(get_setting(conn, "opening_savings"))
+    return money(opening + sum(p["savings"] for p in periods if p["counted"]))
+
+
+def next_period_date(conn):
+    last = conn.execute("SELECT MAX(date) FROM periods").fetchone()[0]
+    if not last:
+        return date.today().isoformat()
+    step = int(get_setting(conn, "pay_frequency_days") or 14)
+    return (date.fromisoformat(last) + timedelta(days=step)).isoformat()
+
+
+# ---------------------------------------------------------------- debts
+def debt_rows(conn):
+    debts = conn.execute("""
+        SELECT d.*, y.name AS payee FROM debts d JOIN payees y ON y.id = d.payee_id
+        ORDER BY d.closed, d.name""").fetchall()
+    out = []
+    for d in debts:
+        charges = conn.execute("SELECT * FROM debt_charges WHERE debt_id = ? ORDER BY id",
+                               (d["id"],)).fetchall()
+        owed = money(sum(c["amount"] for c in charges))
+        paid = money(conn.execute("""
+            SELECT COALESCE(SUM(m.amount), 0) FROM payments m JOIN periods p ON p.id = m.period_id
+            WHERE m.payee_id = ? AND p.date >= ?""", (d["payee_id"], d["start_date"])).fetchone()[0])
+        left = money(owed - paid)
+        out.append({"id": d["id"], "name": d["name"], "payee": d["payee"],
+                    "payee_id": d["payee_id"], "start_date": d["start_date"],
+                    "closed": bool(d["closed"]), "charges": charges, "owed": owed,
+                    "paid": paid, "left": left,
+                    "pct": 100.0 if owed <= 0 else max(0.0, min(100.0, paid / owed * 100))})
+    return out
+
+
+# ---------------------------------------------------------------- import
+def import_seed(conn, path):
+    """Load the JSON exported from the Google Sheet into an empty database."""
+    with open(path) as f:
+        data = json.load(f)
+    init_db(conn)
+    for k, v in data.get("settings", {}).items():
+        set_setting(conn, k, v)
+    for name in data["people"]:
+        conn.execute("INSERT OR IGNORE INTO people(name) VALUES (?)", (name,))
+    for i, name in enumerate(data["payees"]):
+        conn.execute("INSERT OR IGNORE INTO payees(name, sort) VALUES (?, ?)", (name, i))
+    people = {r["name"]: r["id"] for r in conn.execute("SELECT * FROM people")}
+    payees = {r["name"]: r["id"] for r in conn.execute("SELECT * FROM payees")}
+    for p in data["periods"]:
+        pid = conn.execute("INSERT INTO periods(date) VALUES (?)", (p["date"],)).lastrowid
+        for c in p["paychecks"]:
+            conn.execute("INSERT INTO paychecks(period_id, person_id, gross, transferred, retained) "
+                         "VALUES (?, ?, ?, ?, ?)",
+                         (pid, people[c["person"]], c["gross"], c["transferred"], c["retained"]))
+        for o in p["other_income"]:
+            conn.execute("INSERT INTO other_income(period_id, amount, note) VALUES (?, ?, ?)",
+                         (pid, o["amount"], o.get("note", "")))
+        for m in p["payments"]:
+            conn.execute("INSERT INTO payments(period_id, payee_id, amount, note) VALUES (?, ?, ?, ?)",
+                         (pid, payees[m["payee"]], m["amount"], m.get("note", "")))
+    for d in data.get("debts", []):
+        did = conn.execute("INSERT INTO debts(name, payee_id, start_date) VALUES (?, ?, ?)",
+                           (d["name"], payees[d["payee"]], d["start_date"])).lastrowid
+        for a in d["charges"]:
+            conn.execute("INSERT INTO debt_charges(debt_id, amount) VALUES (?, ?)", (did, a))
+    # Payees with no payments in the last year start out hidden from the entry form.
+    cutoff = (date.fromisoformat(data["periods"][-1]["date"]) - timedelta(days=365)).isoformat()
+    conn.execute("""UPDATE payees SET active = 0 WHERE id NOT IN (
+        SELECT m.payee_id FROM payments m JOIN periods p ON p.id = m.period_id WHERE p.date >= ?)""",
+                 (cutoff,))
+    conn.commit()
