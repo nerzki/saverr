@@ -39,6 +39,15 @@ image contains only code, never your data), or log the server in once with
 
 Images are built for both regular PCs (amd64) and Raspberry Pi / ARM (arm64).
 
+### Changing the password
+
+`APP_PASSWORD` is the first password. To change it, go to **Settings → Change password**.
+The new one is stored (hashed) in Saverr's database, so the `APP_PASSWORD` line is ignored
+from then on, and every other browser or phone has to log in again.
+
+Forgot it? Add `- RESET_PASSWORD=true` to the compose `environment`, redeploy, and log in
+with `APP_PASSWORD`. Then remove the line and redeploy again (left in, it resets on every restart).
+
 ### Reaching it away from home
 
 Use [Tailscale](https://tailscale.com) or your VPN rather than opening port 8000 on your router.

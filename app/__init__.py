@@ -25,6 +25,12 @@ def create_app(test_config=None):
     if db.is_empty(conn) and app.config["SEED_FILE"] and os.path.exists(app.config["SEED_FILE"]):
         db.import_seed(conn, app.config["SEED_FILE"])
         app.logger.info("Imported history from %s", app.config["SEED_FILE"])
+    if os.environ.get("RESET_PASSWORD", "").lower() in ("1", "true", "yes"):
+        conn.execute("DELETE FROM settings WHERE key = 'password_hash'")
+        conn.execute("INSERT INTO settings(key, value) VALUES ('password_version', '0') "
+                     "ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1")
+        conn.commit()
+        app.logger.warning("RESET_PASSWORD is set: in-app password cleared, using APP_PASSWORD.")
     conn.close()
 
     app.teardown_appcontext(db.close_db)

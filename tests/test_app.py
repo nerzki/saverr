@@ -75,3 +75,50 @@ def test_parse_amounts():
     assert dbm.parse_amounts("") == []
     with pytest.raises(ValueError):
         dbm.parse_amounts("abc")
+
+
+def _login(c, pw):
+    return c.post("/login", data={"password": pw})
+
+
+@needs_seed
+def test_change_password(tmp_path):
+    app = create_app({"DATABASE": str(tmp_path / "t.db"), "SEED_FILE": SEED, "APP_PASSWORD": "envpass1"})
+    a, b = app.test_client(), app.test_client()
+    assert _login(a, "envpass1").status_code == 302
+    assert _login(b, "envpass1").status_code == 302
+    # wrong current password, too short, mismatch: all refused
+    for data in [{"current_password": "nope", "new_password": "newpass99", "confirm_password": "newpass99"},
+                 {"current_password": "envpass1", "new_password": "short", "confirm_password": "short"},
+                 {"current_password": "envpass1", "new_password": "newpass99", "confirm_password": "newpass98"}]:
+        a.post("/settings/password", data=data)
+        assert _login(app.test_client(), "envpass1").status_code == 302
+    a.post("/settings/password", data={"current_password": "envpass1", "new_password": "newpass99",
+                                        "confirm_password": "newpass99"})
+    assert a.get("/").status_code == 200           # the browser that changed it stays logged in
+    assert b.get("/").status_code == 302           # every other browser is logged out
+    assert _login(app.test_client(), "envpass1").status_code == 200   # old password no longer works
+    assert _login(app.test_client(), "newpass99").status_code == 302
+
+
+@needs_seed
+def test_reset_password_env(tmp_path, monkeypatch):
+    cfg = {"DATABASE": str(tmp_path / "t.db"), "SEED_FILE": SEED, "APP_PASSWORD": "envpass1"}
+    c = create_app(cfg).test_client()
+    _login(c, "envpass1")
+    c.post("/settings/password", data={"current_password": "envpass1", "new_password": "newpass99",
+                                        "confirm_password": "newpass99"})
+    monkeypatch.setenv("RESET_PASSWORD", "true")
+    app2 = create_app(cfg)
+    assert _login(app2.test_client(), "envpass1").status_code == 302
+    assert _login(app2.test_client(), "newpass99").status_code == 200
+
+
+@needs_seed
+def test_set_password_when_none(tmp_path):
+    app = create_app({"DATABASE": str(tmp_path / "t.db"), "SEED_FILE": SEED, "APP_PASSWORD": ""})
+    c = app.test_client()
+    assert c.get("/").status_code == 200
+    c.post("/settings/password", data={"new_password": "brandnew1", "confirm_password": "brandnew1"})
+    assert app.test_client().get("/").status_code == 302
+    assert _login(app.test_client(), "brandnew1").status_code == 302

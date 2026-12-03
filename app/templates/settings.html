@@ -22,6 +22,16 @@
     </tbody>
   </table>
   <button class="btn primary">Save settings</button>
-  <p class="muted small">Login password: {{ 'set' if has_password else 'not set — anyone who can open this page can use the app' }}. Change it with <code>APP_PASSWORD</code> in your <code>.env</code> file.</p>
+</form>
+
+<form method="post" action="{{ url_for('main.change_password') }}" class="card narrow" id="password">
+  <h2>{{ 'Change password' if has_password else 'Set a password' }}</h2>
+  {% if not has_password %}<p class="flash error small">No password is set. Anyone who can open this page can use Saverr.</p>{% endif %}
+  {% if has_password %}<label>Current password <input type="password" name="current_password" autocomplete="current-password" required></label>{% endif %}
+  <label>New password <input type="password" name="new_password" autocomplete="new-password" minlength="8" required></label>
+  <label>Type it again <input type="password" name="confirm_password" autocomplete="new-password" minlength="8" required></label>
+  <button class="btn primary">{{ 'Change password' if has_password else 'Set password' }}</button>
+  <p class="muted small">{% if set_in_app %}Saved in Saverr. The <code>APP_PASSWORD</code> line in your compose file is no longer used.{% else %}Right now Saverr uses <code>APP_PASSWORD</code> from your compose file. Once you change it here, that line is ignored.{% endif %}
+  Forgot it? Add <code>RESET_PASSWORD=true</code> to the compose environment and restart; Saverr goes back to <code>APP_PASSWORD</code>. Remove the line again afterwards.</p>
 </form>
 {% endblock %}

@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  {% if session.ok or not config.APP_PASSWORD %}
+  {% if session.ok or not login_enabled %}
   <header class="top">
     <a class="brand" href="{{ url_for('main.dashboard') }}">Saverr</a>
     <nav>
@@ -18,7 +18,7 @@
       <a href="{{ url_for('main.payees') }}" class="{{ 'on' if ep == 'main.payees' }}">Payees</a>
       <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">Reports</a>
       <a href="{{ url_for('main.settings') }}" class="{{ 'on' if ep == 'main.settings' }}">Settings</a>
-      {% if config.APP_PASSWORD %}<a href="{{ url_for('main.logout') }}">Log out</a>{% endif %}
+      {% if login_enabled %}<a href="{{ url_for('main.logout') }}">Log out</a>{% endif %}
     </nav>
     <a class="btn primary small" href="{{ url_for('main.period_new') }}">+ New pay period</a>
   </header>

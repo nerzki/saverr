@@ -5,6 +5,8 @@ from collections import defaultdict
 from datetime import date
 from functools import wraps
 
+from werkzeug.security import check_password_hash, generate_password_hash
+
 from flask import (Blueprint, Response, current_app, flash, redirect, render_template,
                    request, session, url_for)
 
@@ -32,23 +34,60 @@ def register_filters(app):
 
 
 # ---------------------------------------------------------------- auth
+# The password set in the app (stored hashed in the database) wins. Until one is set,
+# the APP_PASSWORD from docker-compose is used. Changing it logs out every other browser.
+def _stored_hash(conn):
+    return get_setting(conn, "password_hash") or ""
+
+
+def login_enabled(conn):
+    return bool(_stored_hash(conn) or current_app.config["APP_PASSWORD"])
+
+
+def password_ok(conn, given):
+    h = _stored_hash(conn)
+    if h:
+        return check_password_hash(h, given)
+    env = current_app.config["APP_PASSWORD"]
+    return bool(env) and hmac.compare_digest(given.encode(), env.encode())
+
+
+def _pw_version(conn):
+    return get_setting(conn, "password_version") or "0"
+
+
+@bp.app_context_processor
+def inject_login_state():
+    try:
+        return {"login_enabled": login_enabled(get_db())}
+    except Exception:
+        return {"login_enabled": bool(current_app.config["APP_PASSWORD"])}
+
+
 @bp.before_app_request
 def require_login():
-    if not current_app.config["APP_PASSWORD"]:
+    if request.endpoint in ("main.login", "static"):
         return None
-    if request.endpoint in ("main.login", "static") or session.get("ok"):
+    conn = get_db()
+    if not login_enabled(conn):
         return None
+    if session.get("ok") and session.get("pw_ver") == _pw_version(conn):
+        return None
+    session.clear()
     return redirect(url_for("main.login", next=request.path))
 
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
+    conn = get_db()
     if request.method == "POST":
-        if hmac.compare_digest(request.form.get("password", ""), current_app.config["APP_PASSWORD"]):
+        if password_ok(conn, request.form.get("password", "")):
+            session.clear()
             session["ok"] = True
+            session["pw_ver"] = _pw_version(conn)
             session.permanent = True
             nxt = request.args.get("next", "/")
-            return redirect(nxt if nxt.startswith("/") else "/")
+            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
         flash("Wrong password.", "error")
     return render_template("login.html")
 
@@ -57,6 +96,30 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("main.login"))
+
+
+@bp.route("/settings/password", methods=["POST"])
+def change_password():
+    conn = get_db()
+    f = request.form
+    new, confirm = f.get("new_password", ""), f.get("confirm_password", "")
+    if login_enabled(conn) and not password_ok(conn, f.get("current_password", "")):
+        flash("Current password is wrong.", "error")
+    elif len(new) < 8:
+        flash("New password must be at least 8 characters.", "error")
+    elif new != confirm:
+        flash("The new passwords don't match.", "error")
+    else:
+        set_setting(conn, "password_hash", generate_password_hash(new))
+        ver = str(int(_pw_version(conn)) + 1)
+        set_setting(conn, "password_version", ver)
+        conn.commit()
+        session.clear()
+        session["ok"] = True
+        session["pw_ver"] = ver
+        session.permanent = True
+        flash("Password changed. Other browsers and phones will need to log in again.", "ok")
+    return redirect(url_for("main.settings") + "#password")
 
 
 # ---------------------------------------------------------------- dashboard
@@ -401,4 +464,5 @@ def settings():
                            start=get_setting(conn, "savings_start_date"),
                            freq=get_setting(conn, "pay_frequency_days"),
                            people=conn.execute("SELECT * FROM people ORDER BY id").fetchall(),
-                           has_password=bool(current_app.config["APP_PASSWORD"]))
+                           has_password=login_enabled(conn),
+                           set_in_app=bool(_stored_hash(conn)))
