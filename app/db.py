@@ -195,6 +195,18 @@ def total_savings(conn, periods=None):
     return money(opening + sum(p["savings"] for p in periods if p["counted"]))
 
 
+def retain_pct_for(conn, person_id, on_date):
+    """The retain % to start a new paycheck with: whatever this person's previous paycheck
+    used (so a change carries forward), or their Settings default if they have none."""
+    row = conn.execute("""SELECT k.gross, k.retained FROM paychecks k JOIN periods p ON p.id = k.period_id
+                          WHERE k.person_id = ? AND p.date < ? AND k.gross > 0
+                          ORDER BY p.date DESC LIMIT 1""", (person_id, on_date)).fetchone()
+    if row:
+        return round(row["retained"] / row["gross"] * 100, 2)
+    return conn.execute("SELECT default_retain_pct FROM people WHERE id = ?",
+                        (person_id,)).fetchone()[0]
+
+
 def next_period_date(conn):
     last = conn.execute("SELECT MAX(date) FROM periods").fetchone()[0]
     if not last:

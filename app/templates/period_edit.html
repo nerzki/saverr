@@ -27,16 +27,17 @@
         <tbody>
         {% for person in people %}
           {% set c = checks.get(person.id) %}
-          <tr class="paycheck" data-default="{{ person.default_retain_pct }}">
+          <tr class="paycheck" data-default="{{ start_pct[person.id] }}">
             <th>{{ person.name }}</th>
             <td><input name="pc{{ person.id }}_gross" class="money gross" inputmode="decimal" value="{{ '%.2f'|format(c.gross) if c }}"></td>
-            <td><input name="pc{{ person.id }}_pct" class="pct" inputmode="decimal" value="{{ '%.2f'|format(c.retained / c.gross * 100) if c and c.gross else person.default_retain_pct }}"></td>
+            <td><input name="pc{{ person.id }}_pct" class="pct" inputmode="decimal" value="{{ '%.2f'|format(c.retained / c.gross * 100) if c and c.gross else '%g'|format(start_pct[person.id]) }}"></td>
             <td><input name="pc{{ person.id }}_transferred" class="money transferred" inputmode="decimal" value="{{ '%.2f'|format(c.transferred) if c }}"></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
-      <p class="muted small">Type the pay and retain %; transferred fills in. You can also overwrite transferred directly.</p>
+      <p class="muted small">Type the pay and retain %; transferred fills in. You can also overwrite transferred directly.
+        Retain % starts at what each person used on their last paycheck, so a change here carries forward to the next one.</p>
 
       <h3>Other income</h3>
       <table class="form-table" id="other-income">

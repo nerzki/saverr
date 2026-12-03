@@ -12,7 +12,7 @@
 
   <h2>People</h2>
   <table class="form-table">
-    <thead><tr><th>Name</th><th>Default retain %</th></tr></thead>
+    <thead><tr><th>Name</th><th>Retain % for a first paycheck</th></tr></thead>
     <tbody>
     {% for p in people %}
       <tr><td><input name="name_{{ p.id }}" value="{{ p.name }}"></td>
@@ -21,6 +21,7 @@
       <tr><td><input name="new_person" placeholder="Add a person"></td><td></td></tr>
     </tbody>
   </table>
+  <p class="muted small">After someone's first paycheck, each new paycheck starts with the % they used last time. Change it on the pay-period page whenever you like.</p>
   <button class="btn primary">Save settings</button>
 </form>
 

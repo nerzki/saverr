@@ -148,3 +148,29 @@ def test_default_retain_pct_from_latest_paycheck(app):
     with app.app_context():
         pcts = [r["default_retain_pct"] for r in dbm.get_db().execute("SELECT * FROM people ORDER BY id")]
     assert pcts == [5.0, 5.0]
+
+
+@needs_seed
+def test_retain_pct_carries_forward(app):
+    c = app.test_client()
+    with app.app_context():
+        conn = dbm.get_db()
+        conn.execute("UPDATE people SET default_retain_pct = 10")   # Settings value is only a fallback
+        conn.commit()
+    # Nov 20 2026 paychecks used 5% -> next pay period starts at 5
+    r = c.post("/periods/new", data={"date": "2026-12-04"})
+    pid = int(r.headers["Location"].rsplit("/", 1)[1])
+    page = c.get(f"/periods/{pid}").get_data(as_text=True)
+    assert 'name="pc1_pct" class="pct" inputmode="decimal" value="5"' in page
+    # Enter this paycheck at 7%; the following pay period then starts at 7
+    c.post(f"/periods/{pid}", data={"date": "2026-12-04", "pc1_gross": "2000", "pc1_pct": "7",
+                                    "pc1_transferred": "", "pc2_gross": "", "pc2_pct": "", "pc2_transferred": ""})
+    with app.app_context():
+        conn = dbm.get_db()
+        assert dbm.retain_pct_for(conn, 1, "2026-12-18") == 7
+        assert dbm.retain_pct_for(conn, 2, "2026-12-18") == 5       # Mommy unchanged
+        k = conn.execute("SELECT * FROM paychecks WHERE period_id = ?", (pid,)).fetchone()
+    assert k["transferred"] == 1860 and k["retained"] == 140
+    r = c.post("/periods/new", data={"date": "2026-12-18"})
+    nxt = int(r.headers["Location"].rsplit("/", 1)[1])
+    assert 'name="pc1_pct" class="pct" inputmode="decimal" value="7"' in c.get(f"/periods/{nxt}").get_data(as_text=True)

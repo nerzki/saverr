@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from flask import (Blueprint, current_app, flash, jsonify, redirect, render_template, request,
                    url_for)
 
-from .db import connect, get_db, get_setting, money, set_setting
+from .db import retain_pct_for, connect, get_db, get_setting, money, set_setting
 from .plaid import WATCHED_SUBTYPES, WEAK_SECRETS, PlaidClient, PlaidError, decrypt, encrypt
 
 bp = Blueprint("bank", __name__, url_prefix="/bank")
@@ -261,7 +261,9 @@ def apply_txn(conn, txn, action, period_id, payee_id=None, person_id=None):
                          (gross, transferred, money(gross - transferred), existing["id"]))
             ids["paycheck_id"] = existing["id"]
         else:
-            transferred = money(pay - pay * person["default_retain_pct"] / 100)
+            on_date = conn.execute("SELECT date FROM periods WHERE id = ?", (period_id,)).fetchone()[0]
+            pct = retain_pct_for(conn, person_id, on_date)
+            transferred = money(pay - pay * pct / 100)
             ids["paycheck_id"] = conn.execute(
                 "INSERT INTO paychecks(period_id, person_id, gross, transferred, retained) "
                 "VALUES (?, ?, ?, ?, ?)",

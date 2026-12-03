@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from flask import (Blueprint, Response, current_app, flash, redirect, render_template,
                    request, session, url_for)
 
-from .db import (debt_rows, get_db, get_setting, money, month_key, month_label,
+from .db import (retain_pct_for, debt_rows, get_db, get_setting, money, month_key, month_label,
                  monthly_rows, next_period_date, parse_amounts, period_rows, set_setting,
                  total_savings)
 
@@ -241,7 +241,7 @@ def period_edit(pid):
                 if tr_s:
                     transferred = parse_amounts(tr_s)[0]
                 else:
-                    pct = float(f.get(pre + "pct") or person["default_retain_pct"])
+                    pct = float(f.get(pre + "pct") or retain_pct_for(conn, person["id"], new_date))
                     transferred = money(gross - gross * pct / 100)
                 checks.append((person["id"], gross, transferred, money(gross - transferred)))
             except (ValueError, IndexError):
@@ -301,7 +301,9 @@ def period_edit(pid):
         "SELECT (SELECT id FROM periods WHERE date < ? ORDER BY date DESC LIMIT 1) AS prev, "
         "(SELECT id FROM periods WHERE date > ? ORDER BY date LIMIT 1) AS next",
         (period["date"], period["date"])).fetchone()
+    start_pct = {p["id"]: retain_pct_for(conn, p["id"], period["date"]) for p in people}
     return render_template("period_edit.html", period=period, people=people, checks=checks,
+                           start_pct=start_pct,
                            payees=payees, pay_amounts=pay_amounts, pay_notes=pay_notes,
                            other=other, summary=summary, nav=neighbors)
 
