@@ -256,6 +256,14 @@ def import_seed(conn, path):
                            (d["name"], payees[d["payee"]], d["start_date"])).lastrowid
         for a in d["charges"]:
             conn.execute("INSERT INTO debt_charges(debt_id, amount) VALUES (?, ?)", (did, a))
+    # Each person's default retain % = what their most recent paycheck used.
+    for person in conn.execute("SELECT id FROM people").fetchall():
+        last = conn.execute("""SELECT k.gross, k.retained FROM paychecks k JOIN periods p ON p.id = k.period_id
+                               WHERE k.person_id = ? AND k.gross > 0 ORDER BY p.date DESC LIMIT 1""",
+                            (person["id"],)).fetchone()
+        if last:
+            conn.execute("UPDATE people SET default_retain_pct = ? WHERE id = ?",
+                         (round(last["retained"] / last["gross"] * 100, 2), person["id"]))
     # Payees with no payments in the last year start out hidden from the entry form.
     cutoff = (date.fromisoformat(data["periods"][-1]["date"]) - timedelta(days=365)).isoformat()
     conn.execute("""UPDATE payees SET active = 0 WHERE id NOT IN (

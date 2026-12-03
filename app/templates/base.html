@@ -18,6 +18,7 @@
       <a href="{{ url_for('main.debts') }}" class="{{ 'on' if ep == 'main.debts' }}">Debts</a>
       <a href="{{ url_for('main.payees') }}" class="{{ 'on' if ep == 'main.payees' }}">Payees</a>
       <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">Reports</a>
+      <a href="{{ url_for('sheet.view') }}" class="{{ 'on' if ep and ep.startswith('sheet.') }}">Spreadsheet</a>
       <a href="{{ url_for('main.settings') }}" class="{{ 'on' if ep == 'main.settings' }}">Settings</a>
       {% if login_enabled %}<a href="{{ url_for('main.logout') }}">Log out</a>{% endif %}
     </nav>

@@ -122,3 +122,29 @@ def test_set_password_when_none(tmp_path):
     c.post("/settings/password", data={"new_password": "brandnew1", "confirm_password": "brandnew1"})
     assert app.test_client().get("/").status_code == 302
     assert _login(app.test_client(), "brandnew1").status_code == 302
+
+
+@needs_seed
+def test_spreadsheet_matches_sheet(app):
+    expected = json.load(open(SEED))["expected"]
+    c = app.test_client()
+    for tab in ["", "liquidation", "expenses", "paychecks", "debts", "expenses?empty=show",
+                "liquidation?year=2019"]:
+        assert c.get(f"/spreadsheet/{tab}").status_code == 200, tab
+    page = c.get("/spreadsheet/liquidation").get_data(as_text=True)
+    assert "Jun-22-2018" in page and "Nov 2026" in page
+    assert f"${expected['total_savings']:,.2f}" in page
+    assert f"${expected['debt_total']:,.2f}" in c.get("/spreadsheet/debts").get_data(as_text=True)
+    csv_text = c.get("/spreadsheet/liquidation.csv").get_data(as_text=True)
+    lines = {l.split(",")[0]: l.split(",") for l in csv_text.splitlines() if l}
+    for d, v in list(expected["period_savings"].items())[:50]:
+        assert abs(float(lines[d][3]) - v) < 0.011, d   # both sides rounded to cents
+    for t in ["expenses", "paychecks", "debts"]:
+        assert c.get(f"/spreadsheet/{t}.csv").status_code == 200
+
+
+@needs_seed
+def test_default_retain_pct_from_latest_paycheck(app):
+    with app.app_context():
+        pcts = [r["default_retain_pct"] for r in dbm.get_db().execute("SELECT * FROM people ORDER BY id")]
+    assert pcts == [5.0, 5.0]

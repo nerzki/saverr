@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Spreadsheet{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Spreadsheet</h1>
+  <div class="toolbar" style="margin:0">
+    <div class="tile inline"><span class="tile-label">Total savings</span> <strong class="{{ 'neg' if total < 0 }}">{{ total|usd }}</strong></div>
+    <a class="btn small" href="{{ url_for('sheet.download', tab=tab) }}">Download CSV</a>
+  </div>
+</div>
+
+<div class="sheet-tabs">
+  {% for key, label in tabs %}<a href="{{ url_for('sheet.view', tab=key) }}" class="{{ 'on' if key == tab }}">{{ label }}</a>{% endfor %}
+</div>
+
+{% if tab != 'debts' %}
+<div class="tabs">
+  <a href="?year=all{{ '&empty=show' if show_empty }}" class="{{ 'on' if year == 'all' }}">All</a>
+  {% for y in years %}<a href="?year={{ y }}{{ '&empty=show' if show_empty }}" class="{{ 'on' if y == year }}">{{ y }}</a>{% endfor %}
+  {% if tab == 'expenses' %}
+    <a href="?year={{ year }}{{ '' if show_empty else '&empty=show' }}" style="margin-left:auto">{{ 'Hide' if show_empty else 'Show' }} unused columns</a>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="sheet-wrap" id="sheet">
+{% if tab == 'liquidation' %}
+  <table class="sheet">
+    <thead><tr><th class="rowhead">Date</th>{% for h in head %}<th>{{ h }}</th>{% endfor %}<th>Monthly total</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr class="{{ 'month-end' if r.month }}">
+        <th class="rowhead"><a href="{{ url_for('main.period_edit', pid=r.id) }}">{{ r.date|sheetdate }}</a></th>
+        {% for v in r.cells %}<td class="{{ 'neg' if v < 0 }}">{{ v|usd }}</td>{% endfor %}
+        <td class="label">{{ r.month }}</td>
+        <td class="{{ 'neg' if r.month_total is not none and r.month_total < 0 }}">{{ r.month_total|usd if r.month_total is not none }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+{% elif tab == 'expenses' %}
+  <table class="sheet">
+    <thead><tr><th class="rowhead">Date</th><th class="total">Expenses</th>{% for h in head %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <th class="rowhead"><a href="{{ url_for('main.period_edit', pid=r.id) }}">{{ r.date|sheetdate }}</a></th>
+        <td class="total">{{ r.total|usd }}</td>
+        {% for c in r.cells %}<td {% if c and c.parts|length > 1 %}title="{% for p in c.parts %}{{ p|usd }}{{ ' + ' if not loop.last }}{% endfor %}" class="multi"{% endif %}>{{ c.v|usd if c }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Cells with a dotted underline had more than one payment that pay period; hover to see them.</p>
+
+{% elif tab == 'paychecks' %}
+  <table class="sheet">
+    <thead>
+      <tr><th class="rowhead">Date</th>{% for n in head %}<th class="group-start">{{ n }}'s Pay</th><th>Amount transferred</th><th>Retained</th><th>%</th>{% endfor %}<th class="total">Total transferred</th></tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <th class="rowhead"><a href="{{ url_for('main.period_edit', pid=r.id) }}">{{ r.date|sheetdate }}</a></th>
+        {% for c in r.cells %}
+          {% if c %}<td class="group-start">{{ c.gross|usd }}</td><td>{{ c.transferred|usd }}</td><td>{{ c.retained|usd }}</td>
+            <td>{{ '%.2f'|format(c.pct) }}</td>
+          {% else %}<td class="group-start"></td><td></td><td></td><td></td>{% endif %}
+        {% endfor %}
+        <td class="total">{{ r.total|usd }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+{% else %}
+  <table class="sheet narrow-sheet">
+    <thead><tr><th class="rowhead">Debt</th><th>Paid off</th><th>Balance left</th></tr></thead>
+    <tbody>
+    {% for d in debts if not d.closed %}
+      <tr><th class="rowhead">{{ d.name|upper }}</th><td>{{ d.paid|usd }}</td><td>{{ d.left|usd }}</td></tr>
+    {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr><th class="rowhead">DEBT TOTAL</th><td></td><td class="total">{{ debt_total|usd }}</td></tr>
+      <tr><th class="rowhead">TOTAL SAVINGS</th><td></td><td class="total">{{ total|usd }}</td></tr>
+    </tfoot>
+  </table>
+  {% if debts|selectattr('closed')|list %}<p class="muted small">Closed debts aren't shown. Manage them on the <a href="{{ url_for('main.debts') }}">Debts</a> page.</p>{% endif %}
+{% endif %}
+</div>
+<p class="muted small">This is a read-only view.{% if tab != 'debts' %} Click a date to edit that pay period.{% endif %}</p>
+
+{% if tab != 'debts' %}
+<script>
+  // Open at the newest rows, like scrolling to the bottom of the sheet.
+  (function () { const s = document.getElementById("sheet"); if (s) s.scrollTop = s.scrollHeight; })();
+</script>
+{% endif %}
+{% endblock %}

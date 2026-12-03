@@ -160,7 +160,7 @@ def test_paycheck_creates_and_undoes(env):
     c.post("/bank/review", data={"only": t["id"], f"action_{t['id']}": "paycheck",
                                   f"target_{t['id']}": mommy, f"period_{t['id']}": pid})
     pc = q(app, "SELECT * FROM paychecks WHERE period_id = ?", pid)[0]
-    assert pc["gross"] == 2000 and pc["transferred"] == 1800 and pc["retained"] == 200
+    assert pc["gross"] == 2000 and pc["transferred"] == 1900 and pc["retained"] == 100   # 5% default
     c.post(f"/bank/review/{t['id']}/undo")
     assert q(app, "SELECT * FROM paychecks WHERE period_id = ?", pid) == []
 

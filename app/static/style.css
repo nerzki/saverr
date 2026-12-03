@@ -126,3 +126,27 @@ summary { cursor: pointer; font-size: 13px; color: var(--brand); }
 .review .rule input[type=text] { width: 150px; }
 .review .txn-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+
+/* Spreadsheet view */
+.sheet-tabs { display: flex; gap: 2px; border-bottom: 2px solid var(--line); margin-bottom: 12px; flex-wrap: wrap; }
+.sheet-tabs a { padding: 8px 16px; text-decoration: none; color: var(--muted); border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 600; }
+.sheet-tabs a.on { background: var(--card); color: var(--brand); border: 1px solid var(--line); border-bottom: 2px solid var(--card); margin-bottom: -2px; }
+.sheet-wrap { overflow: auto; max-height: calc(100vh - 290px); min-height: 300px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.sheet { border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; width: max-content; min-width: 100%; }
+.sheet th, .sheet td { padding: 5px 10px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); white-space: nowrap; text-align: right; }
+.sheet thead th { position: sticky; top: 0; z-index: 2; background: var(--bg); color: var(--ink); font-weight: 700; font-size: 12px; text-align: center; white-space: normal; min-width: 92px; max-width: 120px; vertical-align: bottom; }
+.sheet .rowhead { position: sticky; left: 0; z-index: 1; background: var(--card); text-align: left; font-weight: 600; min-width: 108px; }
+.sheet thead .rowhead { z-index: 3; background: var(--bg); text-align: left; }
+.sheet .rowhead a { color: var(--ink); text-decoration: none; }
+.sheet .rowhead a:hover { color: var(--brand); text-decoration: underline; }
+.sheet tbody tr:hover td, .sheet tbody tr:hover .rowhead { background: var(--brand-soft); }
+.sheet td.total, .sheet th.total { font-weight: 700; background: var(--bg); }
+.sheet td.label { text-align: left; color: var(--muted); }
+.sheet tr.month-end td { border-bottom: 2px solid var(--muted); }
+.sheet tr.month-end td:last-child { font-weight: 700; }
+.sheet td.multi { text-decoration: underline dotted; cursor: help; }
+.sheet td.flag { background: var(--warn-bg); color: var(--neg); font-weight: 600; }
+.sheet .group-start { border-left: 2px solid var(--muted); }
+.sheet tfoot th, .sheet tfoot td { font-weight: 700; border-top: 2px solid var(--muted); }
+.narrow-sheet { min-width: 0; }
+.narrow-sheet td { min-width: 140px; }

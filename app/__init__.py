@@ -40,8 +40,9 @@ def create_app(test_config=None):
 
     app.teardown_appcontext(db.close_db)
 
-    from . import bank, views
+    from . import bank, sheet, views
     app.register_blueprint(views.bp)
     app.register_blueprint(bank.bp)
+    app.register_blueprint(sheet.bp)
     views.register_filters(app)
     return app

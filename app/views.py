@@ -28,6 +28,11 @@ def register_filters(app):
         d = date.fromisoformat(iso)
         return d.strftime("%b %-d, %Y")
 
+    @app.template_filter("sheetdate")
+    def sheetdate(iso):
+        d = date.fromisoformat(iso)
+        return d.strftime("%b-") + str(d.day) + d.strftime("-%Y")   # Jun-22-2018, like the sheet
+
     @app.template_filter("amounts")
     def amounts(values):
         return "+".join(f"{v:g}" if v != int(v) else f"{v:.0f}" for v in values)
