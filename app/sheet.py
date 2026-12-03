@@ -71,13 +71,18 @@ def paychecks(conn):
             if c:
                 pct = c["retained"] / c["gross"] * 100 if c["gross"] else 0
                 cells.append({"gross": c["gross"], "transferred": c["transferred"],
-                              "retained": c["retained"], "pct": pct})
+                              "retained": c["retained"], "pct": pct, "qip": c["qip_net"]})
                 total += c["transferred"]
             else:
                 cells.append(None)
         if any(cells):
             rows.append({"date": p["date"], "id": p["id"], "cells": cells, "total": money(total)})
     return [p["name"] for p in people], rows
+
+
+def qip_people(head, rows):
+    """Which people have ever had a QIP bonus (only they get a QIP column)."""
+    return [i for i in range(len(head)) if any(r["cells"][i] and r["cells"][i]["qip"] for r in rows)]
 
 
 @bp.route("/")
@@ -100,7 +105,8 @@ def view(tab="liquidation"):
         keep = [i for i in range(len(head)) if any(r["cells"][i] for r in shown)]
         head = [head[i] for i in keep]
         shown = [dict(r, cells=[r["cells"][i] for i in keep]) for r in shown]
-    return render_template("sheet.html", head=head, rows=shown, years=years, year=year,
+    qip_cols = qip_people(head, rows) if tab == "paychecks" else []
+    return render_template("sheet.html", head=head, rows=shown, years=years, year=year, qip_cols=qip_cols,
                            show_empty=request.args.get("empty") == "show", **ctx)
 
 
@@ -125,15 +131,18 @@ def download(tab):
                         *["" if c is None else f"{c['v']:.2f}" for c in r["cells"]]])
     elif tab == "paychecks":
         head, rows = paychecks(conn)
+        qcols = qip_people(head, rows)
         cols = ["Date"]
-        for n in head:
-            cols += [f"{n}'s Pay", "Amount Transferred", "Retained", "%"]
+        for i, n in enumerate(head):
+            cols += [f"{n}'s Pay", "Amount Transferred", "Retained", "%"] + (["Net QIP"] if i in qcols else [])
         w.writerow(cols + ["Total Transferred"])
         for r in rows:
             line = [r["date"]]
-            for c in r["cells"]:
+            for i, c in enumerate(r["cells"]):
                 line += ["", "", "", ""] if c is None else [
                     f"{c['gross']:.2f}", f"{c['transferred']:.2f}", f"{c['retained']:.2f}", f"{c['pct']:.2f}"]
+                if i in qcols:
+                    line.append(f"{c['qip']:.2f}" if c and c["qip"] else "")
             w.writerow(line + [f"{r['total']:.2f}"])
     elif tab == "debts":
         w.writerow(["Debt", "Paid off", "Balance left"])

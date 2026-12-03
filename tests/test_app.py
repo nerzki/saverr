@@ -174,3 +174,35 @@ def test_retain_pct_carries_forward(app):
     r = c.post("/periods/new", data={"date": "2026-12-18"})
     nxt = int(r.headers["Location"].rsplit("/", 1)[1])
     assert 'name="pc1_pct" class="pct" inputmode="decimal" value="7"' in c.get(f"/periods/{nxt}").get_data(as_text=True)
+
+
+@needs_seed
+def test_qip_bonus(app):
+    c = app.test_client()
+    r = c.post("/periods/new", data={"date": "2026-12-04"})
+    pid = int(r.headers["Location"].rsplit("/", 1)[1])
+    # Mommy: net pay 3,594.11 including a QIP of 1,662.28 gross -> net QIP 1,163.60, pay 2,430.51
+    c.post(f"/periods/{pid}", data={"date": "2026-12-04",
+                                    "pc1_gross": "3738.07", "pc1_pct": "5", "pc1_transferred": "",
+                                    "pc2_gross": "", "pc2_net": "3594.11", "pc2_qip": "1662.28",
+                                    "pc2_pct": "5", "pc2_transferred": ""})
+    with app.app_context():
+        conn = dbm.get_db()
+        k = conn.execute("SELECT * FROM paychecks WHERE period_id = ? AND person_id = 2", (pid,)).fetchone()
+        p = next(x for x in dbm.period_rows(conn) if x["id"] == pid)
+    assert k["qip_net"] == 1163.60 and k["gross"] == 2430.51 and k["net_pay"] == 3594.11
+    assert k["transferred"] == 2308.98                                  # 95% of 2,430.51
+    assert p["income"] == pytest.approx(round(3738.07 * 0.95, 2) + 2308.98, abs=0.02)   # QIP not counted
+    assert p["qip"] == 1163.60
+    page = c.get(f"/periods/{pid}").get_data(as_text=True)
+    assert 'value="1662.28"' in page and "QIP $1,163.60 not counted" in page
+    sheet = c.get("/spreadsheet/paychecks?year=2026").get_data(as_text=True)
+    assert "Net QIP" in sheet and "$1,163.60" in sheet
+    assert "Net QIP" in c.get("/spreadsheet/paychecks.csv").get_data(as_text=True)
+    assert "$1,163.60" in c.get("/reports?year=2026").get_data(as_text=True)
+    # Re-saving without the net pay keeps pay as typed and the QIP on top
+    c.post(f"/periods/{pid}", data={"date": "2026-12-04", "pc2_gross": "2430.51", "pc2_qip": "1662.28",
+                                    "pc2_pct": "5", "pc2_transferred": ""})
+    with app.app_context():
+        k = dbm.get_db().execute("SELECT * FROM paychecks WHERE period_id = ? AND person_id = 2", (pid,)).fetchone()
+    assert k["gross"] == 2430.51 and k["net_pay"] == 3594.11

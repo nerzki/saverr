@@ -57,7 +57,7 @@
 {% elif tab == 'paychecks' %}
   <table class="sheet">
     <thead>
-      <tr><th class="rowhead">Date</th>{% for n in head %}<th class="group-start">{{ n }}'s Pay</th><th>Amount transferred</th><th>Retained</th><th>%</th>{% endfor %}<th class="total">Total transferred</th></tr>
+      <tr><th class="rowhead">Date</th>{% for n in head %}<th class="group-start">{{ n }}'s Pay</th><th>Amount transferred</th><th>Retained</th><th>%</th>{% if loop.index0 in qip_cols %}<th>Net QIP</th>{% endif %}{% endfor %}<th class="total">Total transferred</th></tr>
     </thead>
     <tbody>
     {% for r in rows %}
@@ -67,6 +67,7 @@
           {% if c %}<td class="group-start">{{ c.gross|usd }}</td><td>{{ c.transferred|usd }}</td><td>{{ c.retained|usd }}</td>
             <td>{{ '%.2f'|format(c.pct) }}</td>
           {% else %}<td class="group-start"></td><td></td><td></td><td></td>{% endif %}
+          {% if loop.index0 in qip_cols %}<td class="qipcell">{{ c.qip|usd if c and c.qip }}</td>{% endif %}
         {% endfor %}
         <td class="total">{{ r.total|usd }}</td>
       </tr>

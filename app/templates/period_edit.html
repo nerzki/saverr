@@ -13,7 +13,7 @@
 </div>
 
 <section class="tiles">
-  <div class="tile"><div class="tile-label">Income</div><div class="tile-value">{{ summary.income|usd }}</div><div class="tile-sub">Transferred pay + other income</div></div>
+  <div class="tile"><div class="tile-label">Income</div><div class="tile-value">{{ summary.income|usd }}</div><div class="tile-sub">Transferred pay + other income{% if summary.qip %} · QIP {{ summary.qip|usd }} not counted{% endif %}</div></div>
   <div class="tile"><div class="tile-label">Expenses</div><div class="tile-value">{{ summary.expenses|usd }}</div><div class="tile-sub">All payments this period</div></div>
   <div class="tile"><div class="tile-label">Savings</div><div class="tile-value {{ 'neg' if summary.savings < 0 else 'pos' }}">{{ summary.savings|usd }}</div><div class="tile-sub">{{ 'Counted in total savings' if summary.counted else 'Before savings start date' }}</div></div>
 </section>
@@ -33,11 +33,25 @@
             <td><input name="pc{{ person.id }}_pct" class="pct" inputmode="decimal" value="{{ '%.2f'|format(c.retained / c.gross * 100) if c and c.gross else '%g'|format(start_pct[person.id]) }}"></td>
             <td><input name="pc{{ person.id }}_transferred" class="money transferred" inputmode="decimal" value="{{ '%.2f'|format(c.transferred) if c }}"></td>
           </tr>
+          <tr class="qip-row">
+            <td></td>
+            <td colspan="3">
+              <details class="qip" data-pct="{{ qip_pct }}" {{ 'open' if c and c.qip_gross }}>
+                <summary>{{ 'QIP bonus' if c and c.qip_gross else '+ QIP bonus on this paycheck' }}</summary>
+                <div class="qip-fields">
+                  <label>Net pay (whole deposit) <input name="pc{{ person.id }}_net" class="money qip-net" inputmode="decimal" value="{{ '%.2f'|format(c.net_pay) if c and c.net_pay }}"></label>
+                  <label>Gross QIP <input name="pc{{ person.id }}_qip" class="money qip-gross" inputmode="decimal" value="{{ '%.2f'|format(c.qip_gross) if c and c.qip_gross }}"></label>
+                </div>
+                <div class="muted small qip-calc"></div>
+              </details>
+            </td>
+          </tr>
         {% endfor %}
         </tbody>
       </table>
       <p class="muted small">Type the pay and retain %; transferred fills in. You can also overwrite transferred directly.
-        Retain % starts at what each person used on their last paycheck, so a change here carries forward to the next one.</p>
+        Retain % starts at what each person used on their last paycheck, so a change here carries forward to the next one.
+        With a QIP bonus, type the whole net pay and the gross QIP: Saverr takes out the net QIP ({{ '%g'|format(qip_pct) }}% of gross) to get the pay. The QIP isn't counted as income.</p>
 
       <h3>Other income</h3>
       <table class="form-table" id="other-income">

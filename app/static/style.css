@@ -150,3 +150,10 @@ summary { cursor: pointer; font-size: 13px; color: var(--brand); }
 .sheet tfoot th, .sheet tfoot td { font-weight: 700; border-top: 2px solid var(--muted); }
 .narrow-sheet { min-width: 0; }
 .narrow-sheet td { min-width: 140px; }
+
+.qip-row td { padding-top: 0; }
+.qip summary { font-size: 12px; color: var(--brand); }
+.qip-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.qip-fields label { margin: 6px 0; }
+.qip-calc { margin-bottom: 6px; }
+.sheet td.qipcell { color: var(--muted); }

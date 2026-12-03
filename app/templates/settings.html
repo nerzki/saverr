@@ -23,6 +23,8 @@
   <label>Count savings from <input type="date" name="savings_start_date" value="{{ start }}"></label>
   <p class="muted small">Pay periods before this date are kept but not added to total savings.</p>
   <label>Days between pay dates <input name="pay_frequency_days" type="number" min="1" value="{{ freq }}"></label>
+  <label>Net QIP as % of gross QIP <input name="qip_net_pct" inputmode="decimal" value="{{ qip_pct }}"></label>
+  <p class="muted small">For quarterly bonuses: net QIP = gross QIP × this %, and it's taken out of the net pay.</p>
 
   <h2>People</h2>
   <table class="form-table">

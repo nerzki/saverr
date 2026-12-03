@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS paychecks (
     id INTEGER PRIMARY KEY,
     period_id INTEGER NOT NULL REFERENCES periods(id) ON DELETE CASCADE,
     person_id INTEGER NOT NULL REFERENCES people(id),
-    gross REAL NOT NULL, transferred REAL NOT NULL, retained REAL NOT NULL);
+    gross REAL NOT NULL, transferred REAL NOT NULL, retained REAL NOT NULL,
+    net_pay REAL, qip_gross REAL, qip_net REAL);   -- QIP: quarterly bonus taken out of net pay
 CREATE TABLE IF NOT EXISTS other_income (
     id INTEGER PRIMARY KEY,
     period_id INTEGER NOT NULL REFERENCES periods(id) ON DELETE CASCADE,
@@ -74,7 +75,7 @@ CREATE INDEX IF NOT EXISTS ix_chk_period ON paychecks(period_id);
 """
 
 DEFAULT_SETTINGS = {"opening_savings": "0", "savings_start_date": "1900-01-01",
-                    "pay_frequency_days": "14"}
+                    "pay_frequency_days": "14", "qip_net_pct": "70"}
 
 
 def connect(path):
@@ -96,7 +97,10 @@ def close_db(_exc=None):
         db.close()
 
 
-MIGRATIONS = ["ALTER TABLE bank_txns ADD COLUMN applied_transferred REAL"]
+MIGRATIONS = ["ALTER TABLE bank_txns ADD COLUMN applied_transferred REAL",
+              "ALTER TABLE paychecks ADD COLUMN net_pay REAL",
+              "ALTER TABLE paychecks ADD COLUMN qip_gross REAL",
+              "ALTER TABLE paychecks ADD COLUMN qip_net REAL"]
 
 
 def init_db(conn):
@@ -160,6 +164,7 @@ def period_rows(conn):
           COALESCE((SELECT SUM(transferred) FROM paychecks WHERE period_id = p.id), 0) AS transferred,
           COALESCE((SELECT SUM(gross) FROM paychecks WHERE period_id = p.id), 0) AS gross,
           COALESCE((SELECT SUM(retained) FROM paychecks WHERE period_id = p.id), 0) AS retained,
+          COALESCE((SELECT SUM(qip_net) FROM paychecks WHERE period_id = p.id), 0) AS qip,
           COALESCE((SELECT SUM(amount) FROM other_income WHERE period_id = p.id), 0) AS other,
           COALESCE((SELECT SUM(amount) FROM payments WHERE period_id = p.id), 0) AS expenses
         FROM periods p ORDER BY p.date""").fetchall()
@@ -171,7 +176,7 @@ def period_rows(conn):
         expenses = r["expenses"]
         out.append({
             "id": r["id"], "date": r["date"], "notes": r["notes"],
-            "gross": r["gross"], "retained": r["retained"],
+            "gross": r["gross"], "retained": r["retained"], "qip": r["qip"],
             "transferred": r["transferred"], "other": r["other"],
             "income": income, "expenses": expenses, "savings": income - expenses,
             "counted": r["date"] >= start,

@@ -24,6 +24,31 @@
     });
   });
 
+  // QIP bonus: net QIP = gross QIP x QIP %; pay = net pay - net QIP
+  document.querySelectorAll("tr.qip-row").forEach((row) => {
+    const box = row.querySelector("details.qip");
+    const pay = row.previousElementSibling.querySelector(".gross");
+    const net = row.querySelector(".qip-net"), qip = row.querySelector(".qip-gross");
+    const out = row.querySelector(".qip-calc");
+    const pct = parseFloat(box.dataset.pct) || 70;
+    const fmt = (v) => "$" + v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const update = () => {
+      const q = num(qip.value), n = num(net.value);
+      if (!qip.value.trim()) { out.textContent = ""; return; }
+      const nq = Math.round(q * pct) / 100;
+      if (net.value.trim()) {
+        const v = (n - nq).toFixed(2);
+        if (pay.value !== v) { pay.value = v; pay.dispatchEvent(new Event("input", { bubbles: true })); }
+        out.textContent = "Net QIP " + fmt(nq) + " (" + pct + "% of " + fmt(q) + ") → pay " + fmt(n - nq);
+      } else {
+        out.textContent = "Net QIP " + fmt(nq) + ". Type the net pay to work out the pay.";
+      }
+    };
+    net.addEventListener("input", update);
+    qip.addEventListener("input", update);
+    update();
+  });
+
   // Running expenses total
   const total = document.getElementById("exp-total");
   const pays = document.querySelectorAll("input.payment");

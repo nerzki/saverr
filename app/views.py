@@ -254,22 +254,40 @@ def period_edit(pid):
             date.fromisoformat(new_date)
         except ValueError:
             errors.append("Pay date is not a valid date.")
-        # Paychecks: gross + retain %, or an explicit transferred amount.
+        # Paychecks: pay + retain %, or an explicit transferred amount. With a QIP bonus,
+        # pay = net pay - net QIP, where net QIP = gross QIP x QIP % (Settings, default 70).
+        qip_pct = float(get_setting(conn, "qip_net_pct") or 70)
         checks = []
         for person in people:
             pre = f"pc{person['id']}_"
             gross_s = f.get(pre + "gross", "").strip()
-            if not gross_s:
+            net_s = f.get(pre + "net", "").strip()
+            qip_s = f.get(pre + "qip", "").strip()
+            if not (gross_s or net_s):
                 continue
             try:
-                gross = parse_amounts(gross_s)[0]
+                net_pay = qip_gross = qip_net = None
+                if qip_s:
+                    qip_gross = parse_amounts(qip_s)[0]
+                    qip_net = money(qip_gross * qip_pct / 100)
+                if net_s and qip_net is not None:
+                    net_pay = parse_amounts(net_s)[0]
+                    gross = money(net_pay - qip_net)
+                else:
+                    gross = parse_amounts(gross_s or net_s)[0]
+                    if qip_net is not None:
+                        net_pay = money(gross + qip_net)
+                if gross <= 0:
+                    errors.append(f"{person['name']}'s pay after taking out the QIP isn't above zero.")
+                    continue
                 tr_s = f.get(pre + "transferred", "").strip()
-                if tr_s:
+                if tr_s and not (net_s and qip_s):
                     transferred = parse_amounts(tr_s)[0]
                 else:
                     pct = float(f.get(pre + "pct") or retain_pct_for(conn, person["id"], new_date))
                     transferred = money(gross - gross * pct / 100)
-                checks.append((person["id"], gross, transferred, money(gross - transferred)))
+                checks.append((person["id"], gross, transferred, money(gross - transferred),
+                               net_pay, qip_gross, qip_net))
             except (ValueError, IndexError):
                 errors.append(f"{person['name']}'s paycheck amount isn't a number.")
         # Payments: one box per payee; "a+b" becomes two lines.
@@ -301,8 +319,9 @@ def period_edit(pid):
                      (new_date, f.get("notes", "").strip(), pid))
         for t in ("paychecks", "payments", "other_income"):
             conn.execute(f"DELETE FROM {t} WHERE period_id = ?", (pid,))
-        conn.executemany("INSERT INTO paychecks(period_id, person_id, gross, transferred, retained) "
-                         "VALUES (?, ?, ?, ?, ?)", [(pid, *c) for c in checks])
+        conn.executemany("INSERT INTO paychecks(period_id, person_id, gross, transferred, retained, "
+                         "net_pay, qip_gross, qip_net) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         [(pid, *c) for c in checks])
         conn.executemany("INSERT INTO payments(period_id, payee_id, amount, note) VALUES (?, ?, ?, ?)",
                          [(pid, *p) for p in pays])
         conn.executemany("INSERT INTO other_income(period_id, amount, note) VALUES (?, ?, ?)",
@@ -329,7 +348,7 @@ def period_edit(pid):
         (period["date"], period["date"])).fetchone()
     start_pct = {p["id"]: retain_pct_for(conn, p["id"], period["date"]) for p in people}
     return render_template("period_edit.html", period=period, people=people, checks=checks,
-                           start_pct=start_pct,
+                           start_pct=start_pct, qip_pct=float(get_setting(conn, "qip_net_pct") or 70),
                            payees=payees, pay_amounts=pay_amounts, pay_notes=pay_notes,
                            other=other, summary=summary, nav=neighbors)
 
@@ -419,11 +438,11 @@ def reports():
     conn = get_db()
     periods = period_rows(conn)
     months = monthly_rows(periods)
-    years = defaultdict(lambda: {"income": 0.0, "expenses": 0.0, "savings": 0.0, "retained": 0.0})
+    years = defaultdict(lambda: {"income": 0.0, "expenses": 0.0, "savings": 0.0, "retained": 0.0, "qip": 0.0})
     for p in periods:
         if p["counted"]:
             y = years[p["date"][:4]]
-            for k in ("income", "expenses", "savings", "retained"):
+            for k in ("income", "expenses", "savings", "retained", "qip"):
                 y[k] += p[k]
     year_list = sorted(years, reverse=True)
     sel = request.args.get("year", year_list[0] if year_list else "")
@@ -476,6 +495,8 @@ def settings():
             date.fromisoformat(request.form["savings_start_date"])
             set_setting(conn, "savings_start_date", request.form["savings_start_date"])
             set_setting(conn, "pay_frequency_days", int(request.form["pay_frequency_days"]))
+            if request.form.get("qip_net_pct"):
+                set_setting(conn, "qip_net_pct", float(request.form["qip_net_pct"]))
             for person in conn.execute("SELECT id FROM people").fetchall():
                 pct = request.form.get(f"pct_{person['id']}")
                 name = request.form.get(f"name_{person['id']}", "").strip()
@@ -497,6 +518,7 @@ def settings():
                            opening=get_setting(conn, "opening_savings"),
                            start=get_setting(conn, "savings_start_date"),
                            freq=get_setting(conn, "pay_frequency_days"),
+                           qip_pct=get_setting(conn, "qip_net_pct"),
                            people=conn.execute("SELECT * FROM people ORDER BY id").fetchall(),
                            has_password=login_enabled(conn),
                            set_in_app=bool(_stored_hash(conn)))
