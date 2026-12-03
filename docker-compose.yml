@@ -10,7 +10,11 @@ services:
     environment:
       - TZ=America/Chicago
       - APP_PASSWORD=change-me            # the login password
-      - SECRET_KEY=change-me-to-random-text # any long random text
+      - SECRET_KEY=change-me-to-random-text # any long random text; don't change it once a bank is linked
+      # Optional bank sync (read-only) through Plaid — see README "Bank sync"
+      # - PLAID_CLIENT_ID=your-client-id
+      # - PLAID_SECRET=your-production-secret
+      # - BANK_SYNC_HOURS=6
     volumes:
       - ./data:/data        # the database; back up this folder
       - ./seed:/seed:ro     # optional: put seed_data.json here to import history on first start

@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Review transactions{% endblock %}
+{% block content %}
+<div class="head-row">
+  <div>
+    <div class="crumbs"><a href="{{ url_for('bank.index') }}">Bank</a> /</div>
+    <h1>Review transactions</h1>
+  </div>
+  <form method="post" action="{{ url_for('bank.sync_now') }}"><input type="hidden" name="next" value="{{ url_for('bank.review') }}"><button class="btn">Sync now</button></form>
+</div>
+
+{% if rows %}
+<p class="muted small">Pick what each transaction is, tick <strong>OK</strong>, and save. Rows with a green edge matched one of your rules and are already ticked.
+  Tick <strong>remember</strong> so next time it's sorted automatically. Nothing changes your pay periods until you save.</p>
+<form method="post">
+  <div class="toolbar">
+    <button type="button" class="btn small" id="tick-all">Tick all</button>
+    <button type="button" class="btn small" id="untick-all">Untick all</button>
+    <span class="muted small" id="tick-count"></span>
+  </div>
+  <table class="ledger review">
+    <thead><tr><th>OK</th><th>Date</th><th>Description</th><th class="num">Amount</th><th>What is it?</th><th>Pay period</th><th>Remember</th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set t = r.t %}{% set s = r.s %}
+      <tr class="{{ 'suggested' if r.ready }}" data-id="{{ t.id }}">
+        <td><input type="hidden" name="txn" value="{{ t.id }}"><input type="checkbox" class="ok" name="ok_{{ t.id }}" {{ 'checked' if r.ready }}></td>
+        <td>{{ t.date|nicedate }}</td>
+        <td><div class="txn-name" title="{{ t.name }}">{{ t.merchant or t.name }}</div><div class="muted small">{{ t.account }}{% if t.mask %} ··{{ t.mask }}{% endif %}</div></td>
+        <td class="num {{ 'amt-in' if t.amount < 0 }}">{{ (-t.amount)|usd if t.amount < 0 else t.amount|usd }}{% if t.amount < 0 %}<div class="muted small">money in</div>{% endif %}</td>
+        <td>
+          <select name="action_{{ t.id }}" class="action">
+            <option value="payee" {{ 'selected' if s.action == 'payee' }}>Bill</option>
+            <option value="paycheck" {{ 'selected' if s.action == 'paycheck' }}>Paycheck</option>
+            <option value="other_income" {{ 'selected' if s.action == 'other_income' }}>Other income</option>
+            <option value="ignore" {{ 'selected' if s.action == 'ignore' }}>Ignore (transfer, etc.)</option>
+          </select>
+          <select name="target_{{ t.id }}" class="target payee-pick" {{ 'hidden disabled' if s.action != 'payee' }}>
+            <option value="">— which bill? —</option>
+            {% for y in payees %}<option value="{{ y.id }}" {{ 'selected' if s.payee_id == y.id }}>{{ y.name }}{{ '' if y.active else ' (hidden)' }}</option>{% endfor %}
+          </select>
+          <select name="target_{{ t.id }}" class="target person-pick" {{ 'hidden' if s.action != 'paycheck' }} {{ 'disabled' if s.action != 'paycheck' }}>
+            {% for p in people %}<option value="{{ p.id }}" {{ 'selected' if s.person_id == p.id }}>{{ p.name }}</option>{% endfor %}
+          </select>
+        </td>
+        <td>
+          <select name="period_{{ t.id }}" class="period" {{ 'hidden' if s.action == 'ignore' }}>
+            {% if r.period_id == 'auto' %}<option value="auto" selected>New pay period</option>{% endif %}
+            {% for p in periods %}<option value="{{ p.id }}" {{ 'selected' if r.period_id == p.id }}>{{ p.date|nicedate }}</option>{% endfor %}
+          </select>
+        </td>
+        <td><label class="rule"><input type="checkbox" name="remember_{{ t.id }}" {{ 'checked' if not r.ready }}>
+          <input type="text" name="rule_{{ t.id }}" value="{{ r.pattern }}" title="Future transactions whose description contains this text get sorted the same way"></label></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="save-bar"><button class="btn primary">Save ticked transactions</button></div>
+</form>
+{% else %}
+<section class="card"><p>Nothing to review. New transactions show up here after each sync.</p></section>
+{% endif %}
+
+{% if recent %}
+<section class="card">
+  <h2>Recently saved</h2>
+  <table class="ledger">
+    <tbody>
+    {% for t in recent %}
+      <tr>
+        <td>{{ t.date|nicedate }}</td>
+        <td><div class="txn-name">{{ t.merchant or t.name }}</div></td>
+        <td class="num">{{ (-t.amount)|usd if t.amount < 0 else t.amount|usd }}</td>
+        <td>{% if t.action == 'payee' %}{{ t.payee }}{% elif t.action == 'paycheck' %}{{ t.person }}'s paycheck{% elif t.action == 'other_income' %}Other income{% else %}<span class="muted">Ignored</span>{% endif %}
+          {% if t.period_date %}<span class="muted small">· {{ t.period_date|nicedate }}</span>{% endif %}</td>
+        <td><form method="post" action="{{ url_for('bank.undo', tid=t.id) }}"><button class="btn small">Undo</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<script>
+(function () {
+  document.querySelectorAll(".review tbody tr").forEach((row) => {
+    const action = row.querySelector(".action");
+    const payee = row.querySelector(".payee-pick"), person = row.querySelector(".person-pick");
+    const period = row.querySelector(".period"), ok = row.querySelector(".ok");
+    const show = () => {
+      const a = action.value;
+      payee.hidden = payee.disabled = a !== "payee";
+      person.hidden = person.disabled = a !== "paycheck";
+      period.hidden = a === "ignore";
+    };
+    action.addEventListener("change", () => { show(); ok.checked = true; count(); });
+    [payee, person, period].forEach((s) => s.addEventListener("change", () => { ok.checked = true; count(); }));
+    show();
+  });
+  const boxes = () => document.querySelectorAll(".review .ok");
+  const count = () => { const n = [...boxes()].filter((b) => b.checked).length; const el = document.getElementById("tick-count"); if (el) el.textContent = n + " ticked"; };
+  const all = (v) => () => { boxes().forEach((b) => (b.checked = v)); count(); };
+  const t = document.getElementById("tick-all"), u = document.getElementById("untick-all");
+  if (t) t.addEventListener("click", all(true));
+  if (u) u.addEventListener("click", all(false));
+  document.querySelectorAll(".review .ok").forEach((b) => b.addEventListener("change", count));
+  count();
+})();
+</script>
+{% endblock %}

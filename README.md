@@ -48,6 +48,44 @@ from then on, and every other browser or phone has to log in again.
 Forgot it? Add `- RESET_PASSWORD=true` to the compose `environment`, redeploy, and log in
 with `APP_PASSWORD`. Then remove the line and redeploy again (left in, it resets on every restart).
 
+### Bank sync (optional, read-only)
+
+Saverr can download transactions from your bank through [Plaid](https://plaid.com) and let
+you sort them into bills, paychecks and other income. Nothing reaches your pay periods
+until you approve it on **Bank → Review**.
+
+- **Read-only.** Saverr only asks Plaid for transactions and balances. It never sees your bank
+  password and has no way to move money.
+- **Encrypted.** The Plaid connection token is encrypted with your `SECRET_KEY` before it's saved.
+  Set a real `SECRET_KEY` before linking, and **don't change it afterwards** (Saverr couldn't
+  read the saved connection and you'd have to link the bank again).
+- **Free.** Plaid's Trial plan is free for US/Canada with up to 10 bank connections, for good.
+  Disconnecting doesn't give a connection back, so when a bank asks you to log in again, use
+  **Reconnect**, not Disconnect + Link.
+
+Setup:
+1. Sign up at [dashboard.plaid.com](https://dashboard.plaid.com/signup) and finish the identity check.
+2. In **Developers → Keys**, copy the **client_id** and the **Production** secret.
+3. Add to the compose `environment` and redeploy:
+   ```yaml
+         - PLAID_CLIENT_ID=your-client-id
+         - PLAID_SECRET=your-production-secret
+   ```
+4. Open **Bank → Link a bank** on a computer (not a phone) and log in through Plaid's window.
+
+Saverr syncs every 6 hours (`BANK_SYNC_HOURS`; `0` turns automatic sync off) and has a
+**Sync now** button. Pending transactions wait until they post. On the review page:
+- **Bill** adds a payment to that bill in the pay period the transaction falls in.
+- **Paycheck** records the deposit as that person's pay and applies their retain % (Settings).
+- **Other income** for refunds, gifts, transfers in that count as income.
+- **Ignore** for transfers between your own accounts.
+- Tick **remember** to save a rule (e.g. `COMCAST` → Comcast) so future ones come pre-sorted.
+- Transactions after your last pay date create the next pay period automatically.
+- **Undo** under "Recently saved" takes an entry back out.
+
+To try it with fake data first, use the Sandbox secret and add `- PLAID_ENV=sandbox`
+(log in with `user_good` / `pass_good`).
+
 ### Reaching it away from home
 
 Use [Tailscale](https://tailscale.com) or your VPN rather than opening port 8000 on your router.

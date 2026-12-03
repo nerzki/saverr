@@ -14,6 +14,7 @@
       {% set ep = request.endpoint %}
       <a href="{{ url_for('main.dashboard') }}" class="{{ 'on' if ep == 'main.dashboard' }}">Dashboard</a>
       <a href="{{ url_for('main.periods') }}" class="{{ 'on' if ep and ep.startswith('main.period') }}">Pay periods</a>
+      <a href="{{ url_for('bank.index') }}" class="{{ 'on' if ep and ep.startswith('bank.') }}">Bank{% if bank_to_review %} <span class="badge">{{ bank_to_review }}</span>{% endif %}</a>
       <a href="{{ url_for('main.debts') }}" class="{{ 'on' if ep == 'main.debts' }}">Debts</a>
       <a href="{{ url_for('main.payees') }}" class="{{ 'on' if ep == 'main.payees' }}">Payees</a>
       <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">Reports</a>

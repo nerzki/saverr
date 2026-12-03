@@ -12,6 +12,11 @@ def create_app(test_config=None):
         SECRET_KEY=os.environ.get("SECRET_KEY", "change-me"),
         DATABASE=os.path.join(data_dir, "budget.db"),
         APP_PASSWORD=os.environ.get("APP_PASSWORD", ""),
+        PLAID_CLIENT_ID=os.environ.get("PLAID_CLIENT_ID", ""),
+        PLAID_SECRET=os.environ.get("PLAID_SECRET", ""),
+        PLAID_ENV=os.environ.get("PLAID_ENV", "production"),
+        PLAID_BASE_URL=os.environ.get("PLAID_BASE_URL") or None,
+        BANK_SYNC_HOURS=os.environ.get("BANK_SYNC_HOURS", "6"),
         SEED_FILE=os.environ.get("SEED_FILE",
                                  os.path.join(app.root_path, "..", "seed", "seed_data.json")),
     )
@@ -35,7 +40,8 @@ def create_app(test_config=None):
 
     app.teardown_appcontext(db.close_db)
 
-    from . import views
+    from . import bank, views
     app.register_blueprint(views.bp)
+    app.register_blueprint(bank.bp)
     views.register_filters(app)
     return app

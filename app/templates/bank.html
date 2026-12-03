@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Bank{% endblock %}
+{% block content %}
+<div class="head-row">
+  <h1>Bank</h1>
+  {% if configured and items %}
+  <div class="toolbar">
+    {% if pending %}<a class="btn primary" href="{{ url_for('bank.review') }}">Review {{ pending }} transaction{{ '' if pending == 1 else 's' }}</a>{% endif %}
+    <form method="post" action="{{ url_for('bank.sync_now') }}"><button class="btn">Sync now</button></form>
+  </div>
+  {% endif %}
+</div>
+
+{% if not configured %}
+<section class="card narrow">
+  <h2>Connect Saverr to Plaid</h2>
+  <p>Saverr reads your bank transactions through Plaid. It's read-only: Saverr never sees your bank password and can't move money.</p>
+  <ol class="steps">
+    <li>Sign up at <a href="https://dashboard.plaid.com/signup" target="_blank" rel="noopener">dashboard.plaid.com</a> and finish the identity check (free Trial plan).</li>
+    <li>Open <strong>Developers → Keys</strong> and copy your <strong>client_id</strong> and <strong>Production secret</strong>.</li>
+    <li>Add them to your Saverr compose file and redeploy:
+      <pre><code>      - PLAID_CLIENT_ID=your-client-id
+      - PLAID_SECRET=your-production-secret</code></pre></li>
+    <li>Come back here and click <strong>Link a bank</strong>.</li>
+  </ol>
+</section>
+{% elif not key_ok %}
+<section class="card narrow">
+  <h2>Set a SECRET_KEY first</h2>
+  <p class="flash error">Your compose file still has the example <code>SECRET_KEY</code>. Saverr uses it to encrypt your bank connection, so set it to long random text and redeploy before linking a bank. Don't change it afterwards, or Saverr can't read the saved connection.</p>
+</section>
+{% else %}
+
+{% if env != 'production' %}<p class="flash">Plaid is in <strong>{{ env }}</strong> mode (practice data, not your real bank).</p>{% endif %}
+
+<section class="card">
+  <h2>Linked banks
+    <button class="btn primary small" id="link-bank" {{ 'disabled' if slots_used >= limit }}>+ Link a bank</button>
+  </h2>
+  {% for it in items %}
+    <div class="debt-row" style="margin: 10px 0">
+      <div>
+        <strong>{{ it.institution_name or 'Bank' }}</strong>
+        {% if it.status == 'ok' %}<span class="status">connected</span>
+        {% elif it.status == 'reconnect' %}<span class="status bad">needs you to log in again</span>
+        {% else %}<span class="status bad">sync problem</span>{% endif %}
+        <div class="muted small">Last synced {{ it.last_synced.replace('T', ' ') if it.last_synced else 'never' }}{% if it.last_error %} · {{ it.last_error }}{% endif %}</div>
+      </div>
+      <div class="row-actions" style="margin: 0">
+        <button class="btn small {{ 'primary' if it.status == 'reconnect' }} reconnect" data-item="{{ it.id }}">Reconnect</button>
+        <form method="post" action="{{ url_for('bank.remove_item', iid=it.id) }}"
+              onsubmit="return confirm('Disconnect {{ it.institution_name or 'this bank' }}?\n\nOn Plaid\'s free plan, linking it again later uses up another of your {{ limit }} connections. To fix a broken connection, use Reconnect instead.')">
+          <button class="btn danger small">Disconnect</button></form>
+      </div>
+    </div>
+  {% else %}
+    <p class="muted">No banks linked yet. Click <strong>Link a bank</strong> and log in through Plaid's window. Use a computer for this; on a phone, banks like US Bank need extra setup.</p>
+  {% endfor %}
+  <p class="muted small">Plaid free plan: {{ slots_used }} of {{ limit }} bank connections used. Disconnecting does not give one back, so use <strong>Reconnect</strong> when a bank asks you to log in again.
+    {% if sync_hours and sync_hours|float > 0 %}Saverr downloads new transactions every {{ sync_hours }} hours{% if last_sync %} (last: {{ last_sync.replace('T', ' ') }}){% endif %}.{% endif %}</p>
+</section>
+
+{% if accounts %}
+<section class="card">
+  <h2>Accounts</h2>
+  <table class="ledger">
+    <thead><tr><th>Account</th><th>Type</th><th class="num">Balance</th><th class="num">Available</th><th></th></tr></thead>
+    <tbody>
+    {% for a in accounts %}
+      <tr class="{{ 'not-counted' if not a.include }}">
+        <td>{{ a.name }}{% if a.mask %} ··{{ a.mask }}{% endif %}</td>
+        <td>{{ a.subtype or a.type }}</td>
+        <td class="num">{{ a.current_balance|usd if a.current_balance is not none else '—' }}</td>
+        <td class="num">{{ a.available_balance|usd if a.available_balance is not none else '—' }}</td>
+        <td><form method="post" action="{{ url_for('bank.toggle_account', aid=a.id) }}">
+          <button class="btn small">{{ 'Skip this account' if a.include else 'Include' }}</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">Skipped accounts are still synced, but their transactions don't show up for review (useful for a savings account you only transfer into).</p>
+</section>
+{% endif %}
+
+<section class="card" id="rules">
+  <h2>Matching rules</h2>
+  {% if rules %}
+  <table class="ledger">
+    <thead><tr><th>When the bank description contains</th><th>Saverr records it as</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rules %}
+      <tr><td><code>{{ r.pattern }}</code></td>
+        <td>{% if r.action == 'payee' %}Bill: {{ r.payee }}{% elif r.action == 'paycheck' %}{{ r.person }}'s paycheck{% elif r.action == 'other_income' %}Other income{% else %}Ignore{% endif %}</td>
+        <td><form method="post" action="{{ url_for('bank.delete_rule', rid=r.id) }}"><button class="btn small">Delete</button></form></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Rules get created when you tick "remember" while reviewing transactions.</p>{% endif %}
+</section>
+
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<script>
+(function () {
+  async function post(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "Something went wrong.");
+    return j;
+  }
+  async function open(itemId) {
+    try {
+      const { link_token } = await post("{{ url_for('bank.link_token') }}", itemId ? { item: itemId } : {});
+      const handler = Plaid.create({
+        token: link_token,
+        onSuccess: async (public_token, metadata) => {
+          if (itemId) await post("{{ url_for('bank.reconnected', iid=0) }}".replace(/0$/, itemId));
+          else await post("{{ url_for('bank.exchange') }}", { public_token, metadata });
+          location.reload();
+        },
+      });
+      handler.open();
+    } catch (e) { alert(e.message); }
+  }
+  const link = document.getElementById("link-bank");
+  if (link) link.addEventListener("click", () => {
+    {% if items %}if (!confirm("You already have {{ items|length }} bank(s) linked. Only link a different bank: linking the same one twice uses up another free connection. Continue?")) return;{% endif %}
+    open();
+  });
+  document.querySelectorAll(".reconnect").forEach((b) => b.addEventListener("click", () => open(b.dataset.item)));
+})();
+</script>
+{% endif %}
+{% endblock %}

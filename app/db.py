@@ -42,6 +42,32 @@ CREATE TABLE IF NOT EXISTS debt_charges (
     id INTEGER PRIMARY KEY,
     debt_id INTEGER NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
     amount REAL NOT NULL, note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS bank_items (
+    id INTEGER PRIMARY KEY, item_id TEXT NOT NULL UNIQUE, access_token_enc TEXT NOT NULL,
+    institution_id TEXT NOT NULL DEFAULT '', institution_name TEXT NOT NULL DEFAULT '',
+    cursor TEXT, status TEXT NOT NULL DEFAULT 'ok', last_error TEXT NOT NULL DEFAULT '',
+    last_synced TEXT, created TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS bank_accounts (
+    id INTEGER PRIMARY KEY,
+    bank_item_id INTEGER NOT NULL REFERENCES bank_items(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, mask TEXT NOT NULL DEFAULT '',
+    type TEXT NOT NULL DEFAULT '', subtype TEXT NOT NULL DEFAULT '',
+    current_balance REAL, available_balance REAL, include INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS bank_txns (
+    id INTEGER PRIMARY KEY, transaction_id TEXT NOT NULL UNIQUE,
+    account_id INTEGER NOT NULL REFERENCES bank_accounts(id) ON DELETE CASCADE,
+    date TEXT NOT NULL, name TEXT NOT NULL, merchant TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL,                       -- Plaid sign: positive = money out
+    status TEXT NOT NULL DEFAULT 'new',         -- new | approved | ignored
+    action TEXT, payee_id INTEGER, person_id INTEGER, period_id INTEGER,
+    payment_id INTEGER, other_income_id INTEGER, paycheck_id INTEGER,
+    reviewed TEXT);
+CREATE TABLE IF NOT EXISTS bank_rules (
+    id INTEGER PRIMARY KEY, pattern TEXT NOT NULL UNIQUE,
+    action TEXT NOT NULL,                        -- payee | paycheck | other_income | ignore
+    payee_id INTEGER REFERENCES payees(id) ON DELETE CASCADE,
+    person_id INTEGER REFERENCES people(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS ix_txn_status ON bank_txns(status, date);
 CREATE INDEX IF NOT EXISTS ix_pay_period ON payments(period_id);
 CREATE INDEX IF NOT EXISTS ix_pay_payee ON payments(payee_id);
 CREATE INDEX IF NOT EXISTS ix_chk_period ON paychecks(period_id);
@@ -52,7 +78,7 @@ DEFAULT_SETTINGS = {"opening_savings": "0", "savings_start_date": "1900-01-01",
 
 
 def connect(path):
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
