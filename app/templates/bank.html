@@ -60,6 +60,23 @@
     {% if sync_hours and sync_hours|float > 0 %}Saverr downloads new transactions every {{ sync_hours }} hours{% if last_sync %} (last: {{ last_sync.replace('T', ' ') }}){% endif %}.{% endif %}</p>
 </section>
 
+{% if items %}
+<section class="card">
+  <h2>Track bank transactions starting</h2>
+  <p class="muted small">Anything the bank sends from before this date is already in your own records, so Saverr sets it aside instead of asking you to review it.
+    The suggested date is the day after your last pay period ends.</p>
+  {% if not start_date and approved_before %}
+    <p class="flash error small">{{ approved_before }} approved bank transaction{{ 's are' if approved_before != 1 else ' is' }} dated before {{ suggested_start|nicedate }}, so {{ 'they are' if approved_before != 1 else 'it is' }} probably counted twice. Saving this date takes {{ 'them' if approved_before != 1 else 'it' }} back out.</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('bank.set_start_date') }}" class="inline-form"
+        onsubmit="return confirm('Track bank transactions from this date?\n\nApproved transactions before it are taken back out of your pay periods, and earlier ones waiting for review are set aside.')">
+    <input type="date" name="start_date" value="{{ start_date or suggested_start }}" required>
+    <button class="btn primary small">{{ 'Change date' if start_date else 'Save' }}</button>
+    <span class="muted small">{% if start_date %}Now: {{ start_date|nicedate }} · {{ skipped }} earlier transaction{{ '' if skipped == 1 else 's' }} set aside{% else %}Not set yet{% endif %}</span>
+  </form>
+</section>
+{% endif %}
+
 {% if accounts %}
 <section class="card">
   <h2>Accounts</h2>

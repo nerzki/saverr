@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from flask import (Blueprint, Response, current_app, flash, redirect, render_template,
                    request, session, url_for)
 
-from .db import (retain_pct_for, debt_rows, get_db, get_setting, money, month_key, month_label,
+from .db import (reimport_seed, seed_summary, retain_pct_for, debt_rows, get_db, get_setting, money, month_key, month_label,
                  monthly_rows, next_period_date, parse_amounts, period_rows, set_setting,
                  total_savings)
 
@@ -101,6 +101,32 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("main.login"))
+
+
+@bp.route("/settings/start-over", methods=["POST"])
+def start_over():
+    conn = get_db()
+    path = current_app.config["SEED_FILE"] or ""
+    if request.form.get("confirm", "").strip().upper() != "START OVER":
+        flash('Type START OVER to confirm.', "error")
+    elif not seed_summary(path):
+        flash("No seed file found. Put seed_data.json in your seed folder first.", "error")
+    else:
+        reimport_seed(conn, path)
+        from .bank import apply_start_date, default_start_date
+        start = get_setting(conn, "bank_start_date")
+        if not start and conn.execute("SELECT 1 FROM bank_txns").fetchone():
+            start = default_start_date(conn)        # don't let old bank transactions double up
+        note = ""
+        if start:
+            _, skipped, _ = apply_start_date(conn, start)
+            waiting = conn.execute("SELECT COUNT(*) FROM bank_txns WHERE status = 'new'").fetchone()[0]
+            note = (f" Bank transactions before {date.fromisoformat(start).strftime('%b %-d, %Y')} were set aside"
+                    f" ({skipped}); {waiting} newer one{'s are' if waiting != 1 else ' is'} waiting for review.")
+        conn.commit()
+        flash(f"Started over from your spreadsheet. Total savings: ${total_savings(conn):,.2f}." + note, "ok")
+        return redirect(url_for("main.dashboard"))
+    return redirect(url_for("main.settings") + "#start-over")
 
 
 @bp.route("/settings/password", methods=["POST"])
@@ -467,6 +493,7 @@ def settings():
             flash("Check the numbers and dates and try again.", "error")
         return redirect(url_for("main.settings"))
     return render_template("settings.html",
+                           seed=seed_summary(current_app.config["SEED_FILE"] or ""),
                            opening=get_setting(conn, "opening_savings"),
                            start=get_setting(conn, "savings_start_date"),
                            freq=get_setting(conn, "pay_frequency_days"),

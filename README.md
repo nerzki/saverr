@@ -86,6 +86,15 @@ Saverr syncs every 6 hours (`BANK_SYNC_HOURS`; `0` turns automatic sync off) and
 - Transactions after your last pay date create the next pay period automatically.
 - **Undo** under "Recently saved" takes an entry back out.
 
+**Start date.** Bank transactions dated before your bank start date (Bank page) are set aside,
+because your own records already cover them. When you first link a bank it's set to the day after
+your last pay period. Changing it takes any approved transactions before the new date back out.
+
+**Start over.** Settings → *Start over from spreadsheet* replaces every pay period, paycheck, bill
+and debt with what's in `seed/seed_data.json`. It keeps your password, your linked banks (no new
+Plaid connection used) and downloaded bank transactions. Deleting `data/budget.db` instead would
+also delete the bank link.
+
 To try it with fake data first, use the Sandbox secret and add `- PLAID_ENV=sandbox`
 (log in with `user_good` / `pass_good`).
 

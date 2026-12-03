@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS bank_txns (
     status TEXT NOT NULL DEFAULT 'new',         -- new | approved | ignored
     action TEXT, payee_id INTEGER, person_id INTEGER, period_id INTEGER,
     payment_id INTEGER, other_income_id INTEGER, paycheck_id INTEGER,
-    reviewed TEXT);
+    reviewed TEXT, applied_transferred REAL);
 CREATE TABLE IF NOT EXISTS bank_rules (
     id INTEGER PRIMARY KEY, pattern TEXT NOT NULL UNIQUE,
     action TEXT NOT NULL,                        -- payee | paycheck | other_income | ignore
@@ -96,8 +96,16 @@ def close_db(_exc=None):
         db.close()
 
 
+MIGRATIONS = ["ALTER TABLE bank_txns ADD COLUMN applied_transferred REAL"]
+
+
 def init_db(conn):
     conn.executescript(SCHEMA)
+    for sql in MIGRATIONS:                     # add columns to databases made by older versions
+        try:
+            conn.execute(sql)
+        except sqlite3.OperationalError:
+            pass
     for k, v in DEFAULT_SETTINGS.items():
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (k, v))
     conn.commit()
@@ -238,6 +246,36 @@ def debt_rows(conn):
 
 
 # ---------------------------------------------------------------- import
+def seed_summary(path):
+    """What a seed file holds, so you can tell old and new ones apart before importing."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    periods = data.get("periods", [])
+    return {"periods": len(periods),
+            "first": periods[0]["date"] if periods else None,
+            "last": periods[-1]["date"] if periods else None,
+            "opening": float(data.get("settings", {}).get("opening_savings", 0)),
+            "total": (data.get("expected") or {}).get("total_savings")}
+
+
+def reimport_seed(conn, path):
+    """Start over from the spreadsheet: replace every pay period, paycheck, bill, payee, person
+    and debt with what's in the seed file. Keeps the login password, linked banks, downloaded
+    bank transactions (back to review) and the bank start date."""
+    with open(path) as f:
+        json.load(f)                                    # fail before deleting anything
+    for t in ("payments", "paychecks", "other_income", "debt_charges", "debts", "periods",
+              "bank_rules", "payees", "people"):
+        conn.execute(f"DELETE FROM {t}")
+    conn.execute("""UPDATE bank_txns SET status = 'new', action = NULL, period_id = NULL, payee_id = NULL,
+                    person_id = NULL, payment_id = NULL, other_income_id = NULL, paycheck_id = NULL,
+                    reviewed = NULL""")
+    import_seed(conn, path)
+
+
 def import_seed(conn, path):
     """Load the JSON exported from the Google Sheet into an empty database."""
     with open(path) as f:

@@ -152,6 +152,7 @@ def sync_item(app, conn, item):
         acct_ids = {r["account_id"]: r["id"] for r in conn.execute(
             "SELECT id, account_id FROM bank_accounts WHERE bank_item_id = ?", (item["id"],))}
         new = 0
+        start = get_setting(conn, "bank_start_date") or ""
         for t in added + modified:
             if t.get("pending"):                 # wait until it posts; pending ones change
                 continue
@@ -161,15 +162,18 @@ def sync_item(app, conn, item):
             exists = conn.execute("SELECT status FROM bank_txns WHERE transaction_id = ?",
                                   (t["transaction_id"],)).fetchone()
             vals = (t["date"], t.get("name") or "", t.get("merchant_name") or "", t["amount"])
+            before = bool(start) and t["date"] < start   # already covered by your own records
             if exists is None:
-                conn.execute("INSERT INTO bank_txns(transaction_id, account_id, date, name, merchant, amount) "
-                             "VALUES (?, ?, ?, ?, ?, ?)", (t["transaction_id"], aid, *vals))
-                new += 1
-            elif exists["status"] == "new":
-                conn.execute("UPDATE bank_txns SET date = ?, name = ?, merchant = ?, amount = ? "
-                             "WHERE transaction_id = ?", (*vals, t["transaction_id"]))
+                conn.execute("INSERT INTO bank_txns(transaction_id, account_id, date, name, merchant, amount, status) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             (t["transaction_id"], aid, *vals, "skipped" if before else "new"))
+                new += 0 if before else 1
+            elif exists["status"] in ("new", "skipped"):
+                conn.execute("UPDATE bank_txns SET date = ?, name = ?, merchant = ?, amount = ?, status = ? "
+                             "WHERE transaction_id = ?",
+                             (*vals, "skipped" if before else "new", t["transaction_id"]))
         for t in removed:
-            conn.execute("DELETE FROM bank_txns WHERE transaction_id = ? AND status = 'new'",
+            conn.execute("DELETE FROM bank_txns WHERE transaction_id = ? AND status IN ('new', 'skipped')",
                          (t["transaction_id"],))
         conn.execute("UPDATE bank_items SET cursor = ?, status = 'ok', last_error = '', "
                      "last_synced = ? WHERE id = ?",
@@ -229,7 +233,7 @@ def apply_txn(conn, txn, action, period_id, payee_id=None, person_id=None):
     """Turn a bank transaction into a Saverr entry. Returns an error string or None."""
     label = (txn["merchant"] or txn["name"])[:60]
     out = money(txn["amount"])                       # positive = money out
-    ids = {"payment_id": None, "other_income_id": None, "paycheck_id": None}
+    ids = {"payment_id": None, "other_income_id": None, "paycheck_id": None, "applied_transferred": None}
     if action == "ignore":
         conn.execute("UPDATE bank_txns SET status = 'ignored', action = 'ignore', reviewed = ? "
                      "WHERE id = ?", (datetime.now().isoformat(timespec="minutes"), txn["id"]))
@@ -254,27 +258,29 @@ def apply_txn(conn, txn, action, period_id, payee_id=None, person_id=None):
         existing = conn.execute("SELECT * FROM paychecks WHERE period_id = ? AND person_id = ?",
                                 (period_id, person_id)).fetchone()
         if existing:   # a second deposit in the same period: add it, keep the same retain %
-            gross = existing["gross"] + pay
             ratio = existing["transferred"] / existing["gross"] if existing["gross"] else 1
-            transferred = money(gross * ratio)
-            conn.execute("UPDATE paychecks SET gross = ?, transferred = ?, retained = ? WHERE id = ?",
-                         (gross, transferred, money(gross - transferred), existing["id"]))
+            added = money(pay * ratio)
+            conn.execute("UPDATE paychecks SET gross = gross + ?, transferred = transferred + ?, "
+                         "retained = retained + ? WHERE id = ?",
+                         (pay, added, pay - added, existing["id"]))
             ids["paycheck_id"] = existing["id"]
         else:
             on_date = conn.execute("SELECT date FROM periods WHERE id = ?", (period_id,)).fetchone()[0]
             pct = retain_pct_for(conn, person_id, on_date)
-            transferred = money(pay - pay * pct / 100)
+            added = money(pay - pay * pct / 100)
             ids["paycheck_id"] = conn.execute(
                 "INSERT INTO paychecks(period_id, person_id, gross, transferred, retained) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (period_id, person_id, pay, transferred, money(pay - transferred))).lastrowid
+                (period_id, person_id, pay, added, money(pay - added))).lastrowid
+        ids["applied_transferred"] = added
     else:
         return "unknown action"
     conn.execute("""UPDATE bank_txns SET status = 'approved', action = ?, period_id = ?, payee_id = ?,
-                    person_id = ?, payment_id = ?, other_income_id = ?, paycheck_id = ?, reviewed = ?
-                    WHERE id = ?""",
+                    person_id = ?, payment_id = ?, other_income_id = ?, paycheck_id = ?, reviewed = ?,
+                    applied_transferred = ? WHERE id = ?""",
                  (action, period_id, payee_id, person_id, ids["payment_id"], ids["other_income_id"],
-                  ids["paycheck_id"], datetime.now().isoformat(timespec="minutes"), txn["id"]))
+                  ids["paycheck_id"], datetime.now().isoformat(timespec="minutes"),
+                  ids["applied_transferred"], txn["id"]))
     return None
 
 
@@ -299,17 +305,45 @@ def undo_txn(conn, txn):
         pc = conn.execute("SELECT * FROM paychecks WHERE period_id = ? AND person_id = ?",
                           (txn["period_id"], txn["person_id"])).fetchone()
         if pc:
-            gross = money(pc["gross"] + out)       # out is negative for a deposit
+            pay = -out
+            if txn["applied_transferred"] is not None:       # exactly what was added
+                tr_add = txn["applied_transferred"]
+            else:                                            # approved by an older version
+                tr_add = money(pay * (pc["transferred"] / pc["gross"] if pc["gross"] else 1))
+            gross = pc["gross"] - pay
             if gross <= 0.005:
                 conn.execute("DELETE FROM paychecks WHERE id = ?", (pc["id"],))
             else:
-                ratio = pc["transferred"] / pc["gross"] if pc["gross"] else 1
-                tr = money(gross * ratio)
-                conn.execute("UPDATE paychecks SET gross = ?, transferred = ?, retained = ? WHERE id = ?",
-                             (gross, tr, money(gross - tr), pc["id"]))
+                conn.execute("UPDATE paychecks SET gross = ?, transferred = transferred - ?, "
+                             "retained = retained - ? WHERE id = ?",
+                             (gross, tr_add, pay - tr_add, pc["id"]))
     conn.execute("""UPDATE bank_txns SET status = 'new', action = NULL, period_id = NULL, payee_id = NULL,
                     person_id = NULL, payment_id = NULL, other_income_id = NULL, paycheck_id = NULL,
-                    reviewed = NULL WHERE id = ?""", (txn["id"],))
+                    reviewed = NULL, applied_transferred = NULL WHERE id = ?""", (txn["id"],))
+
+
+def apply_start_date(conn, start):
+    """Bank transactions before `start` are already in your own records: take back out any
+    that were approved, and set them all aside. Ones on or after it go back to review."""
+    undone = skipped = restored = 0
+    for t in conn.execute("SELECT * FROM bank_txns WHERE date < ? AND status != 'skipped'", (start,)).fetchall():
+        if t["status"] == "approved":
+            undo_txn(conn, t)
+            undone += 1
+        conn.execute("UPDATE bank_txns SET status = 'skipped', action = NULL, period_id = NULL, payee_id = NULL, "
+                     "person_id = NULL, payment_id = NULL, other_income_id = NULL, paycheck_id = NULL, "
+                     "reviewed = NULL WHERE id = ?", (t["id"],))
+        skipped += 1
+    restored = conn.execute("UPDATE bank_txns SET status = 'new' WHERE date >= ? AND status = 'skipped'",
+                            (start,)).rowcount
+    set_setting(conn, "bank_start_date", start)
+    return undone, skipped, restored
+
+
+def default_start_date(conn):
+    """The day your own records stop: the next pay date after the last pay period."""
+    from .db import next_period_date
+    return next_period_date(conn)
 
 
 # ---------------------------------------------------------------- pages
@@ -337,7 +371,13 @@ def index():
                            last_sync=get_setting(conn, "bank_last_sync"),
                            slots_used=int(get_setting(conn, "plaid_items_created") or 0),
                            limit=TRIAL_ITEM_LIMIT,
-                           sync_hours=current_app.config.get("BANK_SYNC_HOURS"))
+                           sync_hours=current_app.config.get("BANK_SYNC_HOURS"),
+                           start_date=get_setting(conn, "bank_start_date") or "",
+                           suggested_start=default_start_date(conn),
+                           skipped=conn.execute("SELECT COUNT(*) FROM bank_txns WHERE status = 'skipped'").fetchone()[0],
+                           approved_before=conn.execute(
+                               "SELECT COUNT(*) FROM bank_txns WHERE status = 'approved' AND date < ?",
+                               (default_start_date(conn),)).fetchone()[0])
 
 
 @bp.route("/link-token", methods=["POST"])
@@ -373,6 +413,8 @@ def exchange():
                  (item_id, encrypt(current_app.config["SECRET_KEY"], token),
                   inst.get("institution_id", ""), inst.get("name", "")))
     set_setting(conn, "plaid_items_created", int(get_setting(conn, "plaid_items_created") or 0) + 1)
+    if not get_setting(conn, "bank_start_date") and conn.execute("SELECT 1 FROM periods").fetchone():
+        set_setting(conn, "bank_start_date", default_start_date(conn))
     conn.commit()
     item = conn.execute("SELECT * FROM bank_items WHERE item_id = ?", (item_id,)).fetchone()
     try:
@@ -426,6 +468,28 @@ def remove_item(iid):
         conn.commit()
         flash(f"Disconnected {item['institution_name'] or 'bank'}. Entries you already approved stay "
               "in your pay periods.", "ok")
+    return redirect(url_for("bank.index"))
+
+
+@bp.route("/start-date", methods=["POST"])
+def set_start_date():
+    conn = get_db()
+    start = request.form.get("start_date", "")
+    try:
+        date.fromisoformat(start)
+    except ValueError:
+        flash("Pick a valid date.", "error")
+        return redirect(url_for("bank.index"))
+    undone, skipped, restored = apply_start_date(conn, start)
+    conn.commit()
+    parts = [f"Tracking bank transactions from {date.fromisoformat(start).strftime('%b %-d, %Y')}."]
+    if undone:
+        parts.append(f"Took {undone} earlier approved transaction{'s' if undone != 1 else ''} back out of your pay periods.")
+    if skipped:
+        parts.append(f"Set aside {skipped} earlier transaction{'s' if skipped != 1 else ''}.")
+    if restored:
+        parts.append(f"{restored} transaction{'s' if restored != 1 else ''} moved back to review.")
+    flash(" ".join(parts), "ok")
     return redirect(url_for("bank.index"))
 
 

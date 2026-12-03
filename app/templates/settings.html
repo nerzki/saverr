@@ -1,5 +1,19 @@
 {% extends "base.html" %}
-{% block title %}Settings{% endblock %}
+{% block title %}Settings
+<form method="post" action="{{ url_for('main.start_over') }}" class="card narrow" id="start-over"
+      onsubmit="return confirm('Start over from the spreadsheet?\n\nEvery pay period, paycheck, bill, payee and debt in Saverr is replaced with what is in the seed file. Anything you entered in Saverr since is lost.')">
+  <h2>Start over from spreadsheet</h2>
+  {% if seed %}
+    <p class="small">Seed file found: {{ seed.periods }} pay periods, {{ seed.first|nicedate }} to {{ seed.last|nicedate }}, opening balance {{ seed.opening|usd }}{% if seed.total is not none %}, total savings <strong>{{ seed.total|usd }}</strong>{% endif %}.</p>
+    <p class="muted small">This replaces every pay period, paycheck, bill, payee and debt with what's in the seed file.
+      <strong>Kept:</strong> your password, your linked banks (no new Plaid connection used) and downloaded bank transactions, which go back to review. Bank transactions before your bank start date are set aside.</p>
+    <label>Type <code>START OVER</code> to confirm <input name="confirm" autocomplete="off" required></label>
+    <button class="btn danger">Start over</button>
+  {% else %}
+    <p class="muted small">No seed file found. Put <code>seed_data.json</code> in the <code>seed</code> folder next to your compose file (mounted at <code>/seed</code>), then reload this page.</p>
+  {% endif %}
+</form>
+{% endblock %}
 {% block content %}
 <h1>Settings</h1>
 <form method="post" class="card narrow">
@@ -34,5 +48,19 @@
   <button class="btn primary">{{ 'Change password' if has_password else 'Set password' }}</button>
   <p class="muted small">{% if set_in_app %}Saved in Saverr. The <code>APP_PASSWORD</code> line in your compose file is no longer used.{% else %}Right now Saverr uses <code>APP_PASSWORD</code> from your compose file. Once you change it here, that line is ignored.{% endif %}
   Forgot it? Add <code>RESET_PASSWORD=true</code> to the compose environment and restart; Saverr goes back to <code>APP_PASSWORD</code>. Remove the line again afterwards.</p>
+</form>
+
+<form method="post" action="{{ url_for('main.start_over') }}" class="card narrow" id="start-over"
+      onsubmit="return confirm('Start over from the spreadsheet?\n\nEvery pay period, paycheck, bill, payee and debt in Saverr is replaced with what is in the seed file. Anything you entered in Saverr since is lost.')">
+  <h2>Start over from spreadsheet</h2>
+  {% if seed %}
+    <p class="small">Seed file found: {{ seed.periods }} pay periods, {{ seed.first|nicedate }} to {{ seed.last|nicedate }}, opening balance {{ seed.opening|usd }}{% if seed.total is not none %}, total savings <strong>{{ seed.total|usd }}</strong>{% endif %}.</p>
+    <p class="muted small">This replaces every pay period, paycheck, bill, payee and debt with what's in the seed file.
+      <strong>Kept:</strong> your password, your linked banks (no new Plaid connection used) and downloaded bank transactions, which go back to review. Bank transactions before your bank start date are set aside.</p>
+    <label>Type <code>START OVER</code> to confirm <input name="confirm" autocomplete="off" required></label>
+    <button class="btn danger">Start over</button>
+  {% else %}
+    <p class="muted small">No seed file found. Put <code>seed_data.json</code> in the <code>seed</code> folder next to your compose file (mounted at <code>/seed</code>), then reload this page.</p>
+  {% endif %}
 </form>
 {% endblock %}
