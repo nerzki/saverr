@@ -13,6 +13,7 @@ import urllib.request
 from cryptography.fernet import Fernet, InvalidToken
 
 HOSTS = {"sandbox": "https://sandbox.plaid.com", "production": "https://production.plaid.com"}
+WATCHED_SUBTYPES = ("checking", "savings")
 WEAK_SECRETS = {"", "change-me", "change-me-to-random-text", "replace-with-random-text"}
 
 
@@ -65,6 +66,8 @@ class PlaidClient:
         else:
             body["products"] = ["transactions"]
             body["transactions"] = {"days_requested": days_requested}
+            # Only offer checking and savings accounts in Plaid's window.
+            body["account_filters"] = {"depository": {"account_subtypes": list(WATCHED_SUBTYPES)}}
         return self.post("/link/token/create", body)["link_token"]
 
     def exchange(self, public_token):

@@ -73,6 +73,9 @@ Setup:
    ```
 4. Open **Bank → Link a bank** on a computer (not a phone) and log in through Plaid's window.
 
+Saverr only watches **checking and savings** accounts: Plaid's window only offers those, and
+any other account that comes through (a credit card, say) starts out skipped on the Bank page.
+
 Saverr syncs every 6 hours (`BANK_SYNC_HOURS`; `0` turns automatic sync off) and has a
 **Sync now** button. Pending transactions wait until they post. On the review page:
 - **Bill** adds a payment to that bill in the pay period the transaction falls in.

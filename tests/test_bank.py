@@ -93,8 +93,13 @@ def test_link_sync_review_and_rules(env):
     item = q(app, "SELECT * FROM bank_items")[0]
     assert item["cursor"] == "c2" and item["institution_name"] == "U.S. Bank"
     assert "SECRET" not in item["access_token_enc"]                    # stored encrypted
-    assert len(q(app, "SELECT * FROM bank_accounts")) == 2
+    accts = {r["account_id"]: r["include"] for r in q(app, "SELECT * FROM bank_accounts")}
+    assert accts == {"acc-chk": 1, "acc-cc": 0}                       # credit card skipped by default
     assert {r["transaction_id"] for r in q(app, "SELECT * FROM bank_txns")} == {"t1", "t2", "t4"}  # pending skipped
+    link = [b for p, b in fake.calls if p == "/link/token/create"][0]
+    assert link["account_filters"] == {"depository": {"account_subtypes": ["checking", "savings"]}}
+    page = c.get("/bank/review").get_data(as_text=True)
+    assert "TARGET" not in page and "Target" not in page              # skipped account hidden from review
 
     page = c.get("/bank/review").get_data(as_text=True)
     assert "COMCAST" in page and "money in" in page

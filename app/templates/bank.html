@@ -54,7 +54,7 @@
       </div>
     </div>
   {% else %}
-    <p class="muted">No banks linked yet. Click <strong>Link a bank</strong> and log in through Plaid's window. Use a computer for this; on a phone, banks like US Bank need extra setup.</p>
+    <p class="muted">No banks linked yet. Click <strong>Link a bank</strong> and log in through Plaid's window. Use a computer for this; on a phone, banks like US Bank need extra setup. Plaid's window only offers checking and savings accounts.</p>
   {% endfor %}
   <p class="muted small">Plaid free plan: {{ slots_used }} of {{ limit }} bank connections used. Disconnecting does not give one back, so use <strong>Reconnect</strong> when a bank asks you to log in again.
     {% if sync_hours and sync_hours|float > 0 %}Saverr downloads new transactions every {{ sync_hours }} hours{% if last_sync %} (last: {{ last_sync.replace('T', ' ') }}){% endif %}.{% endif %}</p>
@@ -78,7 +78,7 @@
     {% endfor %}
     </tbody>
   </table>
-  <p class="muted small">Skipped accounts are still synced, but their transactions don't show up for review (useful for a savings account you only transfer into).</p>
+  <p class="muted small">Saverr watches checking and savings accounts. Other accounts (like credit cards) start out skipped: their balance shows here, but their transactions never show up for review.</p>
 </section>
 {% endif %}
 

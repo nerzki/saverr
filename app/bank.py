@@ -10,7 +10,7 @@ from flask import (Blueprint, current_app, flash, jsonify, redirect, render_temp
                    url_for)
 
 from .db import connect, get_db, get_setting, money, set_setting
-from .plaid import WEAK_SECRETS, PlaidClient, PlaidError, decrypt, encrypt
+from .plaid import WATCHED_SUBTYPES, WEAK_SECRETS, PlaidClient, PlaidError, decrypt, encrypt
 
 bp = Blueprint("bank", __name__, url_prefix="/bank")
 TRIAL_ITEM_LIMIT = 10
@@ -104,18 +104,23 @@ def guess_payee(conn, txn):
 
 
 # ---------------------------------------------------------------- sync
+def watched(account):
+    """Saverr watches checking and savings accounts; anything else starts out skipped."""
+    return account.get("type") == "depository" and account.get("subtype") in WATCHED_SUBTYPES
+
+
 def _store_accounts(conn, item_row_id, accounts):
     for a in accounts:
         bal = a.get("balances", {})
         conn.execute("""
             INSERT INTO bank_accounts(bank_item_id, account_id, name, mask, type, subtype,
-                                      current_balance, available_balance)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                                      current_balance, available_balance, include)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(account_id) DO UPDATE SET name = excluded.name, mask = excluded.mask,
               current_balance = excluded.current_balance, available_balance = excluded.available_balance""",
                      (item_row_id, a["account_id"], a.get("official_name") or a.get("name") or "Account",
                       a.get("mask") or "", a.get("type") or "", a.get("subtype") or "",
-                      bal.get("current"), bal.get("available")))
+                      bal.get("current"), bal.get("available"), 1 if watched(a) else 0))
 
 
 def sync_item(app, conn, item):
