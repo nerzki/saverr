@@ -1,5 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Settings
+<section class="card narrow" id="twofa">
+  <h2>Two-step login</h2>
+  <p class="muted small">After the password, Saverr also asks for a 6-digit code from an authenticator app on your phone.
+    Worth turning on if Saverr can be reached from the internet. A device can be remembered for 30 days so you aren't asked every time.</p>
+  {% if not has_password %}
+    <p class="muted small">Set your own password first.</p>
+  {% else %}
+  <table class="ledger">
+    <tbody>
+      <tr><td><strong>Your login</strong></td>
+        <td>{% if tf_admin %}<span class="status">On</span> <span class="muted small">{{ tf_admin_left }} recovery code{{ '' if tf_admin_left == 1 else 's' }} left</span>{% else %}<span class="muted">Off</span>{% endif %}</td>
+        <td class="num">{% if tf_admin %}
+          <form method="post" action="{{ url_for('main.twofa_off') }}" class="inline-form" style="justify-content:flex-end">
+            <input type="hidden" name="role" value="admin">
+            <input type="password" name="password" placeholder="Your password" required style="max-width:160px">
+            <button class="btn danger small">Turn off</button></form>
+          {% else %}<a class="btn primary small" href="{{ url_for('main.twofa_setup', role='admin') }}">Set up</a>{% endif %}</td></tr>
+      {% if guest_on %}
+      <tr><td><strong>Guest login</strong></td>
+        <td>{% if tf_guest %}<span class="status">On</span> <span class="muted small">{{ tf_guest_left }} recovery code{{ '' if tf_guest_left == 1 else 's' }} left</span>{% else %}<span class="muted">Off</span>{% endif %}</td>
+        <td class="num">{% if tf_guest %}
+          <form method="post" action="{{ url_for('main.twofa_off') }}" onsubmit="return confirm('Turn off two-step login for the guest?')">
+            <input type="hidden" name="role" value="guest"><button class="btn danger small">Turn off</button></form>
+          {% else %}<a class="btn small" href="{{ url_for('main.twofa_setup', role='guest') }}">Set up</a>{% endif %}</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+  {% if guest_on %}<p class="muted small">Set up the guest's two-step login here with their phone in hand: scan the code with their authenticator app.</p>{% endif %}
+  <p class="muted small">Locked out with no phone and no recovery codes? Add <code>RESET_2FA=true</code> to the compose environment and restart; then remove it again.</p>
+  {% endif %}
+</section>
+
 <section class="card narrow" id="guest">
   <h2>Guest access (view only)</h2>
   {% if not has_password %}
@@ -8,8 +40,8 @@
   <p class="muted small">Give someone (like Mommy) their own password. They log in on the same page and can see the Dashboard, Pay periods, Debts, Reports and Spreadsheet, but can't change anything or open Bank, Payees or Settings.</p>
   <p class="small">Status: <strong>{{ 'On' if guest_on else 'Off' }}</strong></p>
   <form method="post" action="{{ url_for('main.guest_password') }}">
-    <label>{{ 'New guest password' if guest_on else 'Guest password' }} <input type="password" name="guest_password" autocomplete="new-password" minlength="8" required></label>
-    <label>Type it again <input type="password" name="guest_confirm" autocomplete="new-password" minlength="8" required></label>
+    <label>{{ 'New guest password' if guest_on else 'Guest password' }} <input type="password" name="guest_password" autocomplete="new-password" minlength="12" required></label>
+    <label>Type it again <input type="password" name="guest_confirm" autocomplete="new-password" minlength="12" required></label>
     <button class="btn primary">{{ 'Change guest password' if guest_on else 'Turn on guest access' }}</button>
   </form>
   {% if guest_on %}
@@ -66,12 +98,44 @@
   <h2>{{ 'Change password' if has_password else 'Set a password' }}</h2>
   {% if not has_password %}<p class="flash error small">No password is set. Anyone who can open this page can use Saverr.</p>{% endif %}
   {% if has_password %}<label>Current password <input type="password" name="current_password" autocomplete="current-password" required></label>{% endif %}
-  <label>New password <input type="password" name="new_password" autocomplete="new-password" minlength="8" required></label>
-  <label>Type it again <input type="password" name="confirm_password" autocomplete="new-password" minlength="8" required></label>
+  <label>New password <input type="password" name="new_password" autocomplete="new-password" minlength="12" required></label>
+  <label>Type it again <input type="password" name="confirm_password" autocomplete="new-password" minlength="12" required></label>
   <button class="btn primary">{{ 'Change password' if has_password else 'Set password' }}</button>
   <p class="muted small">{% if set_in_app %}Saved in Saverr. The <code>APP_PASSWORD</code> line in your compose file is no longer used.{% else %}Right now Saverr uses <code>APP_PASSWORD</code> from your compose file. Once you change it here, that line is ignored.{% endif %}
   Forgot it? Add <code>RESET_PASSWORD=true</code> to the compose environment and restart; Saverr goes back to <code>APP_PASSWORD</code>. Remove the line again afterwards.</p>
 </form>
+
+<section class="card narrow" id="twofa">
+  <h2>Two-step login</h2>
+  <p class="muted small">After the password, Saverr also asks for a 6-digit code from an authenticator app on your phone.
+    Worth turning on if Saverr can be reached from the internet. A device can be remembered for 30 days so you aren't asked every time.</p>
+  {% if not has_password %}
+    <p class="muted small">Set your own password first.</p>
+  {% else %}
+  <table class="ledger">
+    <tbody>
+      <tr><td><strong>Your login</strong></td>
+        <td>{% if tf_admin %}<span class="status">On</span> <span class="muted small">{{ tf_admin_left }} recovery code{{ '' if tf_admin_left == 1 else 's' }} left</span>{% else %}<span class="muted">Off</span>{% endif %}</td>
+        <td class="num">{% if tf_admin %}
+          <form method="post" action="{{ url_for('main.twofa_off') }}" class="inline-form" style="justify-content:flex-end">
+            <input type="hidden" name="role" value="admin">
+            <input type="password" name="password" placeholder="Your password" required style="max-width:160px">
+            <button class="btn danger small">Turn off</button></form>
+          {% else %}<a class="btn primary small" href="{{ url_for('main.twofa_setup', role='admin') }}">Set up</a>{% endif %}</td></tr>
+      {% if guest_on %}
+      <tr><td><strong>Guest login</strong></td>
+        <td>{% if tf_guest %}<span class="status">On</span> <span class="muted small">{{ tf_guest_left }} recovery code{{ '' if tf_guest_left == 1 else 's' }} left</span>{% else %}<span class="muted">Off</span>{% endif %}</td>
+        <td class="num">{% if tf_guest %}
+          <form method="post" action="{{ url_for('main.twofa_off') }}" onsubmit="return confirm('Turn off two-step login for the guest?')">
+            <input type="hidden" name="role" value="guest"><button class="btn danger small">Turn off</button></form>
+          {% else %}<a class="btn small" href="{{ url_for('main.twofa_setup', role='guest') }}">Set up</a>{% endif %}</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+  {% if guest_on %}<p class="muted small">Set up the guest's two-step login here with their phone in hand: scan the code with their authenticator app.</p>{% endif %}
+  <p class="muted small">Locked out with no phone and no recovery codes? Add <code>RESET_2FA=true</code> to the compose environment and restart; then remove it again.</p>
+  {% endif %}
+</section>
 
 <section class="card narrow" id="guest">
   <h2>Guest access (view only)</h2>
@@ -81,8 +145,8 @@
   <p class="muted small">Give someone (like Mommy) their own password. They log in on the same page and can see the Dashboard, Pay periods, Debts, Reports and Spreadsheet, but can't change anything or open Bank, Payees or Settings.</p>
   <p class="small">Status: <strong>{{ 'On' if guest_on else 'Off' }}</strong></p>
   <form method="post" action="{{ url_for('main.guest_password') }}">
-    <label>{{ 'New guest password' if guest_on else 'Guest password' }} <input type="password" name="guest_password" autocomplete="new-password" minlength="8" required></label>
-    <label>Type it again <input type="password" name="guest_confirm" autocomplete="new-password" minlength="8" required></label>
+    <label>{{ 'New guest password' if guest_on else 'Guest password' }} <input type="password" name="guest_password" autocomplete="new-password" minlength="12" required></label>
+    <label>Type it again <input type="password" name="guest_confirm" autocomplete="new-password" minlength="12" required></label>
     <button class="btn primary">{{ 'Change guest password' if guest_on else 'Turn on guest access' }}</button>
   </form>
   {% if guest_on %}

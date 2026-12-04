@@ -16,6 +16,9 @@ def create_app(test_config=None):
         PLAID_SECRET=os.environ.get("PLAID_SECRET", ""),
         PLAID_ENV=os.environ.get("PLAID_ENV", "production"),
         PLAID_BASE_URL=os.environ.get("PLAID_BASE_URL") or None,
+        TRUST_PROXY=os.environ.get("TRUST_PROXY", "").lower() in ("1", "true", "yes"),
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_HTTPONLY=True,
         BANK_SYNC_HOURS=os.environ.get("BANK_SYNC_HOURS", "6"),
         SEED_FILE=os.environ.get("SEED_FILE",
                                  os.path.join(app.root_path, "..", "seed", "seed_data.json")),
@@ -30,6 +33,14 @@ def create_app(test_config=None):
     if db.is_empty(conn) and app.config["SEED_FILE"] and os.path.exists(app.config["SEED_FILE"]):
         db.import_seed(conn, app.config["SEED_FILE"])
         app.logger.info("Imported history from %s", app.config["SEED_FILE"])
+    if os.environ.get("RESET_2FA", "").lower() in ("1", "true", "yes"):
+        for role in ("admin", "guest"):
+            for k in ("secret", "last", "recovery"):
+                conn.execute("DELETE FROM settings WHERE key = ?", (f"twofa_{role}_{k}",))
+            conn.execute("INSERT INTO settings(key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE "
+                         "SET value = CAST(value AS INTEGER) + 1", (f"twofa_{role}_version",))
+        conn.commit()
+        app.logger.warning("RESET_2FA is set: two-step login turned off for every login.")
     if os.environ.get("RESET_PASSWORD", "").lower() in ("1", "true", "yes"):
         conn.execute("DELETE FROM settings WHERE key = 'password_hash'")
         conn.execute("INSERT INTO settings(key, value) VALUES ('password_version', '0') "

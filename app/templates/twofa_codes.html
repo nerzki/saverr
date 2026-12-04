@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Recovery codes{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Two-step login is on{{ ' for the guest' if role == 'guest' }}</h1>
+  <p>Save these recovery codes somewhere safe, like a password manager or printed. Each one works once
+    in place of the 6-digit code, if {{ 'the guest\'s' if role == 'guest' else 'your' }} phone is lost.
+    <strong>They won't be shown again.</strong></p>
+  <pre class="codes">{% for c in codes %}{{ c }}
+{% endfor %}</pre>
+  <button class="btn small" type="button" onclick="navigator.clipboard && navigator.clipboard.writeText(document.querySelector('.codes').innerText)">Copy codes</button>
+  <a class="btn primary" href="{{ url_for('main.settings') }}#twofa">Done</a>
+</section>
+{% endblock %}

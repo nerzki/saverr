@@ -254,7 +254,7 @@ def test_start_date_and_start_over(env):
     with app.app_context():
         assert dbm.total_savings(dbm.get_db()) == pytest.approx(expected["total_savings"], abs=0.005)
     # Fix 2: start over keeps the bank link and password, restores the sheet
-    c.post("/settings/password", data={"new_password": "keepthis1", "confirm_password": "keepthis1"})
+    c.post("/settings/password", data={"new_password": "keepthispass1", "confirm_password": "keepthispass1"})
     c.post("/settings/start-over", data={"confirm": "nope"})
     assert q(app, "SELECT COUNT(*) n FROM bank_items")[0]["n"] == 1
     r = c.post("/settings/start-over", data={"confirm": "start over"}, follow_redirects=True)

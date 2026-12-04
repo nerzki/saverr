@@ -105,9 +105,27 @@ as a partner. They log in on the same page and see the Dashboard, Pay periods, D
 and Spreadsheet, with every edit locked; Bank, Payees and Settings are hidden. Changing the
 guest password or turning guest access off logs them out.
 
+### Login protection and two-step login
+
+- **Attempt limit:** 5 wrong passwords or codes from one address within 15 minutes lock that
+  address out for 15 minutes.
+- **Two-step login:** Settings → *Two-step login* → **Set up**, scan the QR code with an
+  authenticator app (Google/Microsoft Authenticator, or the iPhone Passwords app), and save the
+  8 recovery codes. The guest login can have its own; set it up there with their phone.
+  "Remember this device" skips the code for 30 days on that browser.
+- Locked out of two-step login? Add `- RESET_2FA=true` to the compose environment, redeploy,
+  log in, then remove it again.
+- New passwords must be at least 12 characters.
+
 ### Reaching it away from home
 
 Use [Tailscale](https://tailscale.com) or your VPN rather than opening port 8000 on your router.
+
+To make it reachable from anywhere without the Tailscale app, **Tailscale Funnel** gives it a
+public `https://<machine>.<tailnet>.ts.net` address. On the machine running Docker:
+`sudo tailscale funnel --bg 8000`. Before you do, turn on two-step login, use long passwords,
+and add `- TRUST_PROXY=true` to the compose environment so the attempt limit sees each
+visitor's own address. Turn it off with `sudo tailscale funnel --https=443 off`.
 The login is a single shared password, which is fine on a home network but not meant to be
 exposed to the internet.
 

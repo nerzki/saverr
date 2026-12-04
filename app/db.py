@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS bank_rules (
     action TEXT NOT NULL,                        -- payee | paycheck | other_income | ignore
     payee_id INTEGER REFERENCES payees(id) ON DELETE CASCADE,
     person_id INTEGER REFERENCES people(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS login_attempts (
+    id INTEGER PRIMARY KEY, ip TEXT NOT NULL, ts REAL NOT NULL, ok INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS ix_login_ip ON login_attempts(ip, ts);
 CREATE INDEX IF NOT EXISTS ix_txn_status ON bank_txns(status, date);
 CREATE INDEX IF NOT EXISTS ix_pay_period ON payments(period_id);
 CREATE INDEX IF NOT EXISTS ix_pay_payee ON payments(payee_id);

@@ -88,17 +88,17 @@ def test_change_password(tmp_path):
     assert _login(a, "envpass1").status_code == 302
     assert _login(b, "envpass1").status_code == 302
     # wrong current password, too short, mismatch: all refused
-    for data in [{"current_password": "nope", "new_password": "newpass99", "confirm_password": "newpass99"},
+    for data in [{"current_password": "nope", "new_password": "newpassword99", "confirm_password": "newpassword99"},
                  {"current_password": "envpass1", "new_password": "short", "confirm_password": "short"},
-                 {"current_password": "envpass1", "new_password": "newpass99", "confirm_password": "newpass98"}]:
+                 {"current_password": "envpass1", "new_password": "newpassword99", "confirm_password": "newpassword98"}]:
         a.post("/settings/password", data=data)
         assert _login(app.test_client(), "envpass1").status_code == 302
-    a.post("/settings/password", data={"current_password": "envpass1", "new_password": "newpass99",
-                                        "confirm_password": "newpass99"})
+    a.post("/settings/password", data={"current_password": "envpass1", "new_password": "newpassword99",
+                                        "confirm_password": "newpassword99"})
     assert a.get("/").status_code == 200           # the browser that changed it stays logged in
     assert b.get("/").status_code == 302           # every other browser is logged out
     assert _login(app.test_client(), "envpass1").status_code == 200   # old password no longer works
-    assert _login(app.test_client(), "newpass99").status_code == 302
+    assert _login(app.test_client(), "newpassword99").status_code == 302
 
 
 @needs_seed
@@ -106,12 +106,12 @@ def test_reset_password_env(tmp_path, monkeypatch):
     cfg = {"DATABASE": str(tmp_path / "t.db"), "SEED_FILE": SEED, "APP_PASSWORD": "envpass1"}
     c = create_app(cfg).test_client()
     _login(c, "envpass1")
-    c.post("/settings/password", data={"current_password": "envpass1", "new_password": "newpass99",
-                                        "confirm_password": "newpass99"})
+    c.post("/settings/password", data={"current_password": "envpass1", "new_password": "newpassword99",
+                                        "confirm_password": "newpassword99"})
     monkeypatch.setenv("RESET_PASSWORD", "true")
     app2 = create_app(cfg)
     assert _login(app2.test_client(), "envpass1").status_code == 302
-    assert _login(app2.test_client(), "newpass99").status_code == 200
+    assert _login(app2.test_client(), "newpassword99").status_code == 200
 
 
 @needs_seed
@@ -119,9 +119,9 @@ def test_set_password_when_none(tmp_path):
     app = create_app({"DATABASE": str(tmp_path / "t.db"), "SEED_FILE": SEED, "APP_PASSWORD": ""})
     c = app.test_client()
     assert c.get("/").status_code == 200
-    c.post("/settings/password", data={"new_password": "brandnew1", "confirm_password": "brandnew1"})
+    c.post("/settings/password", data={"new_password": "brandnewpass1", "confirm_password": "brandnewpass1"})
     assert app.test_client().get("/").status_code == 302
-    assert _login(app.test_client(), "brandnew1").status_code == 302
+    assert _login(app.test_client(), "brandnewpass1").status_code == 302
 
 
 @needs_seed
@@ -217,10 +217,10 @@ def test_guest_read_only(tmp_path):
     admin.post("/settings/guest", data={"guest_password": "short", "guest_confirm": "short"})
     admin.post("/settings/guest", data={"guest_password": "adminpass1", "guest_confirm": "adminpass1"})
     assert _login(app.test_client(), "short").status_code == 200
-    admin.post("/settings/guest", data={"guest_password": "mommyview1", "guest_confirm": "mommyview1"})
+    admin.post("/settings/guest", data={"guest_password": "mommyviewonly1", "guest_confirm": "mommyviewonly1"})
 
     g = app.test_client()
-    assert _login(g, "mommyview1").status_code == 302
+    assert _login(g, "mommyviewonly1").status_code == 302
     ok = ["/", "/periods", "/periods/282", "/debts", "/reports", "/spreadsheet/", "/spreadsheet/expenses",
           "/spreadsheet/paychecks.csv", "/export.csv"]
     for url in ok:
@@ -237,7 +237,7 @@ def test_guest_read_only(tmp_path):
     with app.app_context():
         before = dbm.total_savings(dbm.get_db())
     for url, data in [("/periods/282", {"date": "2026-11-20", "notes": "hacked"}),
-                      ("/periods/282/delete", {}), ("/settings/password", {"new_password": "xxxxxxxx1", "confirm_password": "xxxxxxxx1"}),
+                      ("/periods/282/delete", {}), ("/settings/password", {"new_password": "xxxxxxxxxxxx1", "confirm_password": "xxxxxxxxxxxx1"}),
                       ("/settings/guest", {"action": "off"}), ("/debts", {"action": "delete", "id": "1"}),
                       ("/settings/start-over", {"confirm": "START OVER"})]:
         assert g.post(url, data=data).status_code == 302, url
@@ -248,8 +248,8 @@ def test_guest_read_only(tmp_path):
         assert conn.execute("SELECT COUNT(*) FROM debts").fetchone()[0] == 6
     # admin still has full access; changing guest password logs the guest out
     assert admin.get("/settings").status_code == 200
-    admin.post("/settings/guest", data={"guest_password": "mommyview2", "guest_confirm": "mommyview2"})
+    admin.post("/settings/guest", data={"guest_password": "mommyviewonly2", "guest_confirm": "mommyviewonly2"})
     assert g.get("/").status_code == 302
-    assert _login(app.test_client(), "mommyview2").status_code == 302
+    assert _login(app.test_client(), "mommyviewonly2").status_code == 302
     admin.post("/settings/guest", data={"action": "off"})
-    assert _login(app.test_client(), "mommyview2").status_code == 200
+    assert _login(app.test_client(), "mommyviewonly2").status_code == 200

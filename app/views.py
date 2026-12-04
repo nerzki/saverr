@@ -1,6 +1,7 @@
 import csv
 import io
 import hmac
+import time
 from collections import defaultdict
 from datetime import date
 from functools import wraps
@@ -10,6 +11,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from flask import (Blueprint, Response, current_app, flash, redirect, render_template,
                    request, session, url_for)
 
+from . import security as sec
 from .db import (reimport_seed, seed_summary, retain_pct_for, debt_rows, get_db, get_setting, money, month_key, month_label,
                  monthly_rows, next_period_date, parse_amounts, period_rows, set_setting,
                  total_savings)
@@ -89,13 +91,24 @@ def inject_login_state():
     return {"login_enabled": enabled, "readonly": enabled and is_guest()}
 
 
+@bp.after_app_request
+def security_headers(resp):
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "same-origin")
+    return resp
+
+
 @bp.before_app_request
 def require_login():
-    if request.endpoint in ("main.login", "static"):
+    if request.endpoint in ("main.login", "main.login_code", "static"):
         return None
     conn = get_db()
     if not login_enabled(conn):
         return None
+    role = "guest" if is_guest() else "admin"
+    if session.get("ok") and session.get("tf_ver") != sec.twofa_version(conn, role):
+        session.clear()               # two-step login was turned on/off/reset since this login
     if session.get("ok"):
         if is_guest():
             if _guest_hash(conn) and session.get("pw_ver") == _guest_version(conn):
@@ -105,14 +118,36 @@ def require_login():
                 return redirect(url_for("main.dashboard"))
         elif session.get("pw_ver") == _pw_version(conn):
             return None
+    pending = session.get("pending")           # keep a login that's waiting for its code
     session.clear()
+    if pending:
+        session["pending"] = pending
     return redirect(url_for("main.login", next=request.path))
+
+
+def _finish_login(conn, role, ver):
+    sec.record_attempt(conn, True)
+    session.clear()
+    session["ok"] = True
+    session["role"] = role
+    session["pw_ver"] = ver
+    session["tf_ver"] = sec.twofa_version(conn, role)
+    session.permanent = True
+
+
+def _next_url():
+    nxt = request.args.get("next", "/")
+    return nxt if nxt.startswith("/") and not nxt.startswith("//") else "/"
 
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     conn = get_db()
     if request.method == "POST":
+        wait = sec.locked_for(conn)
+        if wait:
+            flash(f"Too many wrong tries. Try again in {sec.wait_text(wait)}.", "error")
+            return render_template("login.html"), 429
         given = request.form.get("password", "")
         role = None
         if password_ok(conn, given):
@@ -120,15 +155,53 @@ def login():
         elif _guest_hash(conn) and login_enabled(conn) and check_password_hash(_guest_hash(conn), given):
             role, ver = "guest", _guest_version(conn)
         if role:
-            session.clear()
-            session["ok"] = True
-            session["role"] = role
-            session["pw_ver"] = ver
-            session.permanent = True
-            nxt = request.args.get("next", "/")
-            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
-        flash("Wrong password.", "error")
+            if sec.twofa_enabled(conn, role) and not sec.device_trusted(conn, role):
+                session.clear()
+                session["pending"] = {"role": role, "ver": ver, "t": int(time.time())}
+                return redirect(url_for("main.login_code", next=_next_url()))
+            _finish_login(conn, role, ver)
+            return redirect(_next_url())
+        sec.record_attempt(conn, False)
+        wait = sec.locked_for(conn)
+        flash(f"Wrong password. Too many wrong tries: try again in {sec.wait_text(wait)}." if wait
+              else "Wrong password.", "error")
     return render_template("login.html")
+
+
+@bp.route("/login/code", methods=["GET", "POST"])
+def login_code():
+    conn = get_db()
+    p = session.get("pending")
+    if not p or time.time() - p.get("t", 0) > 300:
+        session.pop("pending", None)
+        return redirect(url_for("main.login", next=_next_url()))
+    if request.method == "POST":
+        wait = sec.locked_for(conn)
+        if wait:
+            flash(f"Too many wrong tries. Try again in {sec.wait_text(wait)}.", "error")
+            return render_template("login_code.html"), 429
+        how = sec.verify_second_factor(conn, p["role"], request.form.get("code", ""))
+        if how:
+            role, ver = p["role"], p["ver"]
+            _finish_login(conn, role, ver)
+            conn.commit()
+            if how == "recovery":
+                flash(f"Recovery code used. {sec.recovery_left(conn, role)} left. Set up two-step login "
+                      "again in Settings if you've lost your phone.", "error")
+            resp = redirect(_next_url())
+            if request.form.get("remember"):
+                resp.set_cookie(f"{sec.TRUST_COOKIE}_{role}", sec.trust_token(conn, role),
+                                max_age=sec.TRUST_DAYS * 86400, httponly=True, samesite="Lax",
+                                secure=request.is_secure)
+            return resp
+        sec.record_attempt(conn, False)
+        wait = sec.locked_for(conn)
+        if wait:
+            session.pop("pending", None)
+            flash(f"Too many wrong tries. Try again in {sec.wait_text(wait)}.", "error")
+            return redirect(url_for("main.login"))
+        flash("That code didn't work. Check your authenticator app and try again.", "error")
+    return render_template("login_code.html")
 
 
 @bp.route("/logout")
@@ -176,8 +249,8 @@ def guest_password():
         new, confirm = f.get("guest_password", ""), f.get("guest_confirm", "")
         if not login_enabled(conn):
             flash("Set your own password first.", "error")
-        elif len(new) < 8:
-            flash("Guest password must be at least 8 characters.", "error")
+        elif len(new) < 12:
+            flash("Guest password must be at least 12 characters.", "error")
         elif new != confirm:
             flash("The guest passwords don't match.", "error")
         elif password_ok(conn, new):
@@ -190,6 +263,57 @@ def guest_password():
     return redirect(url_for("main.settings") + "#guest")
 
 
+# ---------------------------------------------------------------- two-step login setup
+def _role_arg():
+    role = request.values.get("role", "admin")
+    return role if role in ("admin", "guest") else "admin"
+
+
+@bp.route("/settings/2fa/setup", methods=["GET", "POST"])
+def twofa_setup():
+    conn = get_db()
+    role = _role_arg()
+    if role == "guest" and not _guest_hash(conn):
+        flash("Turn on guest access first.", "error")
+        return redirect(url_for("main.settings") + "#twofa")
+    if not login_enabled(conn):
+        flash("Set your own password first.", "error")
+        return redirect(url_for("main.settings") + "#password")
+    pending = session.get("tf_setup") or {}
+    if request.method == "GET" or role not in pending:
+        pending[role] = sec.new_secret()
+        session["tf_setup"] = pending
+    secret = pending[role]
+    if request.method == "POST":
+        if sec.totp_check(secret, request.form.get("code", "")) is not None:
+            codes = sec.enable_twofa(conn, role, secret)
+            set_setting(conn, f"twofa_{role}_last", sec.totp_check(secret, request.form["code"]))
+            conn.commit()
+            session.pop("tf_setup", None)
+            if role == "admin":
+                session["tf_ver"] = sec.twofa_version(conn, "admin")   # stay logged in here
+            return render_template("twofa_codes.html", role=role, codes=codes)
+        flash("That code didn't match. Make sure the phone's clock is right and try the newest code.", "error")
+    account = "Guest" if role == "guest" else "Owner"
+    uri = sec.otpauth_uri(secret, account)
+    return render_template("twofa_setup.html", role=role, qr=sec.qr_svg(uri), key=sec.spaced(secret), uri=uri)
+
+
+@bp.route("/settings/2fa/off", methods=["POST"])
+def twofa_off():
+    conn = get_db()
+    role = _role_arg()
+    if role == "admin" and not password_ok(conn, request.form.get("password", "")):
+        flash("Enter your password to turn off two-step login.", "error")
+        return redirect(url_for("main.settings") + "#twofa")
+    sec.disable_twofa(conn, role)
+    conn.commit()
+    if role == "admin":
+        session["tf_ver"] = sec.twofa_version(conn, "admin")
+    flash(("Two-step login turned off for " + ("the guest login." if role == "guest" else "your login.")), "ok")
+    return redirect(url_for("main.settings") + "#twofa")
+
+
 @bp.route("/settings/password", methods=["POST"])
 def change_password():
     conn = get_db()
@@ -197,8 +321,8 @@ def change_password():
     new, confirm = f.get("new_password", ""), f.get("confirm_password", "")
     if login_enabled(conn) and not password_ok(conn, f.get("current_password", "")):
         flash("Current password is wrong.", "error")
-    elif len(new) < 8:
-        flash("New password must be at least 8 characters.", "error")
+    elif len(new) < 12:
+        flash("New password must be at least 12 characters.", "error")
     elif new != confirm:
         flash("The new passwords don't match.", "error")
     else:
@@ -210,6 +334,7 @@ def change_password():
         session["ok"] = True
         session["role"] = "admin"
         session["pw_ver"] = ver
+        session["tf_ver"] = sec.twofa_version(conn, "admin")
         session.permanent = True
         flash("Password changed. Other browsers and phones will need to log in again.", "ok")
     return redirect(url_for("main.settings") + "#password")
@@ -584,4 +709,7 @@ def settings():
                            people=conn.execute("SELECT * FROM people ORDER BY id").fetchall(),
                            has_password=login_enabled(conn),
                            guest_on=bool(_guest_hash(conn)),
+                           tf_admin=sec.twofa_enabled(conn, "admin"), tf_guest=sec.twofa_enabled(conn, "guest"),
+                           tf_admin_left=sec.recovery_left(conn, "admin"),
+                           tf_guest_left=sec.recovery_left(conn, "guest"),
                            set_in_app=bool(_stored_hash(conn)))

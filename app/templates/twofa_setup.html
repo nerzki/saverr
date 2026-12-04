@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Set up two-step login{% endblock %}
+{% block content %}
+<form method="post" class="card narrow">
+  <h1>Two-step login{{ ' for the guest' if role == 'guest' }}</h1>
+  <input type="hidden" name="role" value="{{ role }}">
+  <ol class="steps">
+    <li>On {{ 'the guest\'s' if role == 'guest' else 'your' }} phone, open an authenticator app
+      (Google Authenticator, Microsoft Authenticator, or the iPhone's built-in Passwords app all work).</li>
+    <li>Add an account and scan this code{% if not qr %} (or type the key below){% endif %}:
+      {% if qr %}<div class="qr">{{ qr|safe }}</div>{% endif %}
+      <div class="small">Can't scan? Enter this key by hand: <code class="key">{{ key }}</code></div>
+      <div class="small muted">On the phone itself? <a href="{{ uri }}">Tap here to add it</a>.</div></li>
+    <li>Type the 6-digit code the app shows:
+      <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required style="max-width: 160px; margin-top: 6px"></li>
+  </ol>
+  <button class="btn primary">Turn on two-step login</button>
+  <a class="btn" href="{{ url_for('main.settings') }}#twofa">Cancel</a>
+</form>
+{% endblock %}
