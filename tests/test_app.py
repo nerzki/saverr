@@ -206,3 +206,50 @@ def test_qip_bonus(app):
     with app.app_context():
         k = dbm.get_db().execute("SELECT * FROM paychecks WHERE period_id = ? AND person_id = 2", (pid,)).fetchone()
     assert k["gross"] == 2430.51 and k["net_pay"] == 3594.11
+
+
+@needs_seed
+def test_guest_read_only(tmp_path):
+    app = create_app({"DATABASE": str(tmp_path / "t.db"), "SEED_FILE": SEED, "APP_PASSWORD": "adminpass1"})
+    admin = app.test_client()
+    _login(admin, "adminpass1")
+    # guest password rules
+    admin.post("/settings/guest", data={"guest_password": "short", "guest_confirm": "short"})
+    admin.post("/settings/guest", data={"guest_password": "adminpass1", "guest_confirm": "adminpass1"})
+    assert _login(app.test_client(), "short").status_code == 200
+    admin.post("/settings/guest", data={"guest_password": "mommyview1", "guest_confirm": "mommyview1"})
+
+    g = app.test_client()
+    assert _login(g, "mommyview1").status_code == 302
+    ok = ["/", "/periods", "/periods/282", "/debts", "/reports", "/spreadsheet/", "/spreadsheet/expenses",
+          "/spreadsheet/paychecks.csv", "/export.csv"]
+    for url in ok:
+        assert g.get(url).status_code == 200, url
+    page = g.get("/periods/282").get_data(as_text=True)
+    assert "<fieldset class=\"plain\" disabled>" in page and "Save pay period" not in page
+    assert "Delete this pay period" not in page
+    nav = g.get("/").get_data(as_text=True)
+    assert "View only" in nav and ">Settings<" not in nav and "/bank/" not in nav and "New pay period" not in nav
+    assert "Add a debt" not in g.get("/debts").get_data(as_text=True)
+    for url in ["/settings", "/bank/", "/bank/review", "/payees", "/periods/new"]:
+        r = g.get(url)
+        assert r.status_code == 302 and r.headers["Location"].endswith("/"), url
+    with app.app_context():
+        before = dbm.total_savings(dbm.get_db())
+    for url, data in [("/periods/282", {"date": "2026-11-20", "notes": "hacked"}),
+                      ("/periods/282/delete", {}), ("/settings/password", {"new_password": "xxxxxxxx1", "confirm_password": "xxxxxxxx1"}),
+                      ("/settings/guest", {"action": "off"}), ("/debts", {"action": "delete", "id": "1"}),
+                      ("/settings/start-over", {"confirm": "START OVER"})]:
+        assert g.post(url, data=data).status_code == 302, url
+    with app.app_context():
+        conn = dbm.get_db()
+        assert dbm.total_savings(conn) == before
+        assert conn.execute("SELECT notes FROM periods WHERE id = 282").fetchone()["notes"] == ""
+        assert conn.execute("SELECT COUNT(*) FROM debts").fetchone()[0] == 6
+    # admin still has full access; changing guest password logs the guest out
+    assert admin.get("/settings").status_code == 200
+    admin.post("/settings/guest", data={"guest_password": "mommyview2", "guest_confirm": "mommyview2"})
+    assert g.get("/").status_code == 302
+    assert _login(app.test_client(), "mommyview2").status_code == 302
+    admin.post("/settings/guest", data={"action": "off"})
+    assert _login(app.test_client(), "mommyview2").status_code == 200

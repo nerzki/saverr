@@ -61,12 +61,32 @@ def _pw_version(conn):
     return get_setting(conn, "password_version") or "0"
 
 
+# ---- read-only guest login (e.g. for Mommy): its own password, set in Settings
+def _guest_hash(conn):
+    return get_setting(conn, "guest_password_hash") or ""
+
+
+def _guest_version(conn):
+    return "g" + (get_setting(conn, "guest_password_version") or "0")
+
+
+def is_guest():
+    return session.get("role") == "guest"
+
+
+# Pages a guest may open (all GET only). Everything else is for the full login.
+GUEST_PAGES = {"main.dashboard", "main.periods", "main.period_edit", "main.debts", "main.reports",
+               "main.export_csv", "main.export_payments_csv", "main.logout",
+               "sheet.view", "sheet.download"}
+
+
 @bp.app_context_processor
 def inject_login_state():
     try:
-        return {"login_enabled": login_enabled(get_db())}
+        enabled = login_enabled(get_db())
     except Exception:
-        return {"login_enabled": bool(current_app.config["APP_PASSWORD"])}
+        enabled = bool(current_app.config["APP_PASSWORD"])
+    return {"login_enabled": enabled, "readonly": enabled and is_guest()}
 
 
 @bp.before_app_request
@@ -76,8 +96,15 @@ def require_login():
     conn = get_db()
     if not login_enabled(conn):
         return None
-    if session.get("ok") and session.get("pw_ver") == _pw_version(conn):
-        return None
+    if session.get("ok"):
+        if is_guest():
+            if _guest_hash(conn) and session.get("pw_ver") == _guest_version(conn):
+                if request.method == "GET" and request.endpoint in GUEST_PAGES:
+                    return None
+                flash("Guest access is view-only.", "error")
+                return redirect(url_for("main.dashboard"))
+        elif session.get("pw_ver") == _pw_version(conn):
+            return None
     session.clear()
     return redirect(url_for("main.login", next=request.path))
 
@@ -86,10 +113,17 @@ def require_login():
 def login():
     conn = get_db()
     if request.method == "POST":
-        if password_ok(conn, request.form.get("password", "")):
+        given = request.form.get("password", "")
+        role = None
+        if password_ok(conn, given):
+            role, ver = "admin", _pw_version(conn)
+        elif _guest_hash(conn) and login_enabled(conn) and check_password_hash(_guest_hash(conn), given):
+            role, ver = "guest", _guest_version(conn)
+        if role:
             session.clear()
             session["ok"] = True
-            session["pw_ver"] = _pw_version(conn)
+            session["role"] = role
+            session["pw_ver"] = ver
             session.permanent = True
             nxt = request.args.get("next", "/")
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else "/")
@@ -129,6 +163,33 @@ def start_over():
     return redirect(url_for("main.settings") + "#start-over")
 
 
+@bp.route("/settings/guest", methods=["POST"])
+def guest_password():
+    conn = get_db()
+    f = request.form
+    if f.get("action") == "off":
+        set_setting(conn, "guest_password_hash", "")
+        set_setting(conn, "guest_password_version", int(get_setting(conn, "guest_password_version") or 0) + 1)
+        conn.commit()
+        flash("Guest access turned off. Anyone using it has been logged out.", "ok")
+    else:
+        new, confirm = f.get("guest_password", ""), f.get("guest_confirm", "")
+        if not login_enabled(conn):
+            flash("Set your own password first.", "error")
+        elif len(new) < 8:
+            flash("Guest password must be at least 8 characters.", "error")
+        elif new != confirm:
+            flash("The guest passwords don't match.", "error")
+        elif password_ok(conn, new):
+            flash("Use a different password from your own.", "error")
+        else:
+            set_setting(conn, "guest_password_hash", generate_password_hash(new))
+            set_setting(conn, "guest_password_version", int(get_setting(conn, "guest_password_version") or 0) + 1)
+            conn.commit()
+            flash("Guest password saved. Anyone logged in as guest before needs the new one.", "ok")
+    return redirect(url_for("main.settings") + "#guest")
+
+
 @bp.route("/settings/password", methods=["POST"])
 def change_password():
     conn = get_db()
@@ -147,6 +208,7 @@ def change_password():
         conn.commit()
         session.clear()
         session["ok"] = True
+        session["role"] = "admin"
         session["pw_ver"] = ver
         session.permanent = True
         flash("Password changed. Other browsers and phones will need to log in again.", "ok")
@@ -521,4 +583,5 @@ def settings():
                            qip_pct=get_setting(conn, "qip_net_pct"),
                            people=conn.execute("SELECT * FROM people ORDER BY id").fetchall(),
                            has_password=login_enabled(conn),
+                           guest_on=bool(_guest_hash(conn)),
                            set_in_app=bool(_stored_hash(conn)))

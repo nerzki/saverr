@@ -58,7 +58,7 @@
   </section>
 
   <section class="card">
-    <h2>Debt payoff <a class="small" href="{{ url_for('main.debts') }}">Manage</a></h2>
+    <h2>Debt payoff <a class="small" href="{{ url_for('main.debts') }}">{{ 'Details' if readonly else 'Manage' }}</a></h2>
     {% for d in debts %}
       <div class="debt">
         <div class="debt-row"><strong>{{ d.name }}</strong><span>{{ d.left|usd }} left</span></div>

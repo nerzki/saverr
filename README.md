@@ -98,6 +98,13 @@ also delete the bank link.
 To try it with fake data first, use the Sandbox secret and add `- PLAID_ENV=sandbox`
 (log in with `user_good` / `pass_good`).
 
+### Guest login (view only)
+
+In **Settings → Guest access**, set a second password for someone who should only look, such
+as a partner. They log in on the same page and see the Dashboard, Pay periods, Debts, Reports
+and Spreadsheet, with every edit locked; Bank, Payees and Settings are hidden. Changing the
+guest password or turning guest access off logs them out.
+
 ### Reaching it away from home
 
 Use [Tailscale](https://tailscale.com) or your VPN rather than opening port 8000 on your router.

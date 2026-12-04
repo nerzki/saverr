@@ -19,6 +19,7 @@
 </section>
 
 <form method="post" id="period-form">
+  <fieldset class="plain" {{ 'disabled' if readonly }}>
   <div class="grid2">
     <section class="card">
       <h2>Paychecks</h2>
@@ -33,7 +34,7 @@
             <td><input name="pc{{ person.id }}_pct" class="pct" inputmode="decimal" value="{{ '%.2f'|format(c.retained / c.gross * 100) if c and c.gross else '%g'|format(start_pct[person.id]) }}"></td>
             <td><input name="pc{{ person.id }}_transferred" class="money transferred" inputmode="decimal" value="{{ '%.2f'|format(c.transferred) if c }}"></td>
           </tr>
-          <tr class="qip-row">
+          <tr class="qip-row" {{ 'hidden' if readonly and not (c and c.qip_gross) }}>
             <td></td>
             <td colspan="3">
               <details class="qip" data-pct="{{ qip_pct }}" {{ 'open' if c and c.qip_gross }}>
@@ -49,9 +50,9 @@
         {% endfor %}
         </tbody>
       </table>
-      <p class="muted small">Type the pay and retain %; transferred fills in. You can also overwrite transferred directly.
+{% if not readonly %}      <p class="muted small">Type the pay and retain %; transferred fills in. You can also overwrite transferred directly.
         Retain % starts at what each person used on their last paycheck, so a change here carries forward to the next one.
-        With a QIP bonus, type the whole net pay and the gross QIP: Saverr takes out the net QIP ({{ '%g'|format(qip_pct) }}% of gross) to get the pay. The QIP isn't counted as income.</p>
+        With a QIP bonus, type the whole net pay and the gross QIP: Saverr takes out the net QIP ({{ '%g'|format(qip_pct) }}% of gross) to get the pay. The QIP isn't counted as income.</p>{% endif %}
 
       <h3>Other income</h3>
       <table class="form-table" id="other-income">
@@ -60,11 +61,11 @@
           <tr><td><input name="other_amount" class="money" inputmode="decimal" value="{{ '%.2f'|format(o.amount) }}"></td>
               <td><input name="other_note" placeholder="What is this?" value="{{ o.note }}"></td></tr>
         {% endfor %}
-          <tr><td><input name="other_amount" class="money" inputmode="decimal" placeholder="0.00"></td>
-              <td><input name="other_note" placeholder="What is this? e.g. tax refund"></td></tr>
+          {% if not readonly %}<tr><td><input name="other_amount" class="money" inputmode="decimal" placeholder="0.00"></td>
+              <td><input name="other_note" placeholder="What is this? e.g. tax refund"></td></tr>{% endif %}
         </tbody>
       </table>
-      <button type="button" class="btn small" id="add-other">+ Add line</button>
+      {% if not readonly %}<button type="button" class="btn small" id="add-other">+ Add line</button>{% elif not other %}<p class="muted small">None</p>{% endif %}
 
       <h3>Notes</h3>
       <textarea name="notes" rows="2">{{ period.notes }}</textarea>
@@ -73,27 +74,32 @@
 
     <section class="card">
       <h2>Bills &amp; expenses <span class="muted small" id="exp-total"></span></h2>
-      <p class="muted small">Paid one bill twice? Type <code>120+45.50</code>.</p>
+      {% if not readonly %}<p class="muted small">Paid one bill twice? Type <code>120+45.50</code>.</p>{% endif %}
       <table class="form-table payees">
         <tbody>
         {% for y in payees %}
           <tr class="{{ 'inactive' if not y.active }}">
             <th>{{ y.name }}</th>
             <td><input name="pay_{{ y.id }}" class="money payment" inputmode="decimal" value="{{ pay_amounts[y.id]|amounts if pay_amounts[y.id] }}"></td>
-            <td><input name="note_{{ y.id }}" class="note" placeholder="note" value="{{ pay_notes.get(y.id, '') }}"></td>
+            <td><input name="note_{{ y.id }}" class="note" placeholder="{{ '' if readonly else 'note' }}" value="{{ pay_notes.get(y.id, '') }}"></td>
           </tr>
         {% endfor %}
         </tbody>
       </table>
-      <p class="muted small">Missing a payee? Add or show it on the <a href="{{ url_for('main.payees') }}">Payees</a> page.</p>
+      <p class="muted small">{% if not readonly %}Missing a payee? Add or show it on the <a href="{{ url_for('main.payees') }}">Payees</a> page.{% endif %}</p>
     </section>
   </div>
+  </fieldset>
+  {% if not readonly %}
   <div class="save-bar">
     <button class="btn primary">Save pay period</button>
   </div>
+{% endif %}
 </form>
+{% if not readonly %}
 <form method="post" action="{{ url_for('main.period_delete', pid=period.id) }}" class="danger-zone"
       onsubmit="return confirm('Delete this whole pay period and everything entered in it?')">
   <button class="btn danger small">Delete this pay period</button>
 </form>
+{% endif %}
 {% endblock %}

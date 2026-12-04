@@ -14,15 +14,15 @@
       {% set ep = request.endpoint %}
       <a href="{{ url_for('main.dashboard') }}" class="{{ 'on' if ep == 'main.dashboard' }}">Dashboard</a>
       <a href="{{ url_for('main.periods') }}" class="{{ 'on' if ep and ep.startswith('main.period') }}">Pay periods</a>
-      <a href="{{ url_for('bank.index') }}" class="{{ 'on' if ep and ep.startswith('bank.') }}">Bank{% if bank_to_review %} <span class="badge">{{ bank_to_review }}</span>{% endif %}</a>
+      {% if not readonly %}<a href="{{ url_for('bank.index') }}" class="{{ 'on' if ep and ep.startswith('bank.') }}">Bank{% if bank_to_review %} <span class="badge">{{ bank_to_review }}</span>{% endif %}</a>{% endif %}
       <a href="{{ url_for('main.debts') }}" class="{{ 'on' if ep == 'main.debts' }}">Debts</a>
-      <a href="{{ url_for('main.payees') }}" class="{{ 'on' if ep == 'main.payees' }}">Payees</a>
+      {% if not readonly %}<a href="{{ url_for('main.payees') }}" class="{{ 'on' if ep == 'main.payees' }}">Payees</a>{% endif %}
       <a href="{{ url_for('main.reports') }}" class="{{ 'on' if ep == 'main.reports' }}">Reports</a>
       <a href="{{ url_for('sheet.view') }}" class="{{ 'on' if ep and ep.startswith('sheet.') }}">Spreadsheet</a>
-      <a href="{{ url_for('main.settings') }}" class="{{ 'on' if ep == 'main.settings' }}">Settings</a>
+      {% if not readonly %}<a href="{{ url_for('main.settings') }}" class="{{ 'on' if ep == 'main.settings' }}">Settings</a>{% endif %}
       {% if login_enabled %}<a href="{{ url_for('main.logout') }}">Log out</a>{% endif %}
     </nav>
-    <a class="btn primary small" href="{{ url_for('main.period_new') }}">+ New pay period</a>
+    {% if readonly %}<span class="status">View only</span>{% else %}<a class="btn primary small" href="{{ url_for('main.period_new') }}">+ New pay period</a>{% endif %}
   </header>
   {% endif %}
   <main>

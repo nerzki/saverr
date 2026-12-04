@@ -157,3 +157,6 @@ summary { cursor: pointer; font-size: 13px; color: var(--brand); }
 .qip-fields label { margin: 6px 0; }
 .qip-calc { margin-bottom: 6px; }
 .sheet td.qipcell { color: var(--muted); }
+
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.plain[disabled] input, fieldset.plain[disabled] textarea { background: var(--bg); color: var(--ink); opacity: 1; -webkit-text-fill-color: var(--ink); }

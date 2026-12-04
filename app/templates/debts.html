@@ -15,7 +15,7 @@
   </div>
   <div class="progress"><span style="width: {{ '%.1f'|format(d.pct) }}%"></span></div>
   <div class="muted small">Paid {{ d.paid|usd }} of {{ d.owed|usd }} through payee “{{ d.payee }}” since {{ d.start_date|nicedate }}</div>
-  <details>
+  {% if not readonly %}<details>
     <summary>Charges ({{ d.charges|length }}) and actions</summary>
     <ul class="charges">
       {% for c in d.charges %}<li>{{ c.amount|usd }}{% if c.note %} — {{ c.note }}{% endif %}</li>{% endfor %}
@@ -33,10 +33,11 @@
         <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ d.id }}">
         <button class="btn danger small">Delete</button></form>
     </div>
-  </details>
+  </details>{% endif %}
 </section>
 {% endfor %}
 
+{% if not readonly %}
 <form method="post" class="card">
   <h2>Add a debt</h2>
   <input type="hidden" name="action" value="add">
@@ -50,4 +51,5 @@
   </div>
   <button class="btn primary">Add debt</button>
 </form>
+{% endif %}
 {% endblock %}

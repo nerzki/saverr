@@ -1,5 +1,26 @@
 {% extends "base.html" %}
 {% block title %}Settings
+<section class="card narrow" id="guest">
+  <h2>Guest access (view only)</h2>
+  {% if not has_password %}
+    <p class="muted small">Set your own password first.</p>
+  {% else %}
+  <p class="muted small">Give someone (like Mommy) their own password. They log in on the same page and can see the Dashboard, Pay periods, Debts, Reports and Spreadsheet, but can't change anything or open Bank, Payees or Settings.</p>
+  <p class="small">Status: <strong>{{ 'On' if guest_on else 'Off' }}</strong></p>
+  <form method="post" action="{{ url_for('main.guest_password') }}">
+    <label>{{ 'New guest password' if guest_on else 'Guest password' }} <input type="password" name="guest_password" autocomplete="new-password" minlength="8" required></label>
+    <label>Type it again <input type="password" name="guest_confirm" autocomplete="new-password" minlength="8" required></label>
+    <button class="btn primary">{{ 'Change guest password' if guest_on else 'Turn on guest access' }}</button>
+  </form>
+  {% if guest_on %}
+  <form method="post" action="{{ url_for('main.guest_password') }}" style="margin-top:10px"
+        onsubmit="return confirm('Turn off guest access? Anyone logged in as guest is logged out.')">
+    <input type="hidden" name="action" value="off"><button class="btn danger small">Turn off guest access</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+
 <form method="post" action="{{ url_for('main.start_over') }}" class="card narrow" id="start-over"
       onsubmit="return confirm('Start over from the spreadsheet?\n\nEvery pay period, paycheck, bill, payee and debt in Saverr is replaced with what is in the seed file. Anything you entered in Saverr since is lost.')">
   <h2>Start over from spreadsheet</h2>
@@ -51,6 +72,27 @@
   <p class="muted small">{% if set_in_app %}Saved in Saverr. The <code>APP_PASSWORD</code> line in your compose file is no longer used.{% else %}Right now Saverr uses <code>APP_PASSWORD</code> from your compose file. Once you change it here, that line is ignored.{% endif %}
   Forgot it? Add <code>RESET_PASSWORD=true</code> to the compose environment and restart; Saverr goes back to <code>APP_PASSWORD</code>. Remove the line again afterwards.</p>
 </form>
+
+<section class="card narrow" id="guest">
+  <h2>Guest access (view only)</h2>
+  {% if not has_password %}
+    <p class="muted small">Set your own password first.</p>
+  {% else %}
+  <p class="muted small">Give someone (like Mommy) their own password. They log in on the same page and can see the Dashboard, Pay periods, Debts, Reports and Spreadsheet, but can't change anything or open Bank, Payees or Settings.</p>
+  <p class="small">Status: <strong>{{ 'On' if guest_on else 'Off' }}</strong></p>
+  <form method="post" action="{{ url_for('main.guest_password') }}">
+    <label>{{ 'New guest password' if guest_on else 'Guest password' }} <input type="password" name="guest_password" autocomplete="new-password" minlength="8" required></label>
+    <label>Type it again <input type="password" name="guest_confirm" autocomplete="new-password" minlength="8" required></label>
+    <button class="btn primary">{{ 'Change guest password' if guest_on else 'Turn on guest access' }}</button>
+  </form>
+  {% if guest_on %}
+  <form method="post" action="{{ url_for('main.guest_password') }}" style="margin-top:10px"
+        onsubmit="return confirm('Turn off guest access? Anyone logged in as guest is logged out.')">
+    <input type="hidden" name="action" value="off"><button class="btn danger small">Turn off guest access</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
 
 <form method="post" action="{{ url_for('main.start_over') }}" class="card narrow" id="start-over"
       onsubmit="return confirm('Start over from the spreadsheet?\n\nEvery pay period, paycheck, bill, payee and debt in Saverr is replaced with what is in the seed file. Anything you entered in Saverr since is lost.')">
